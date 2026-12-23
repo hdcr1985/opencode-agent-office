@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VerifyCode · Agent Office 3D</title>
+    <link rel="stylesheet" href="/3d/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/3d/vendor/three.module.js",
+          "three/addons/": "/3d/vendor/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">VC</div>
+          <div>
+            <h1>Agent Office <span class="tag-3d">3D</span></h1>
+            <p id="projectLabel" class="muted">VerifyCode</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <select id="projectSelect" class="project-select" aria-label="Proyecto" title="Proyecto"></select>
+          <span id="connPill" class="pill pill--off"><span class="dot"></span><span id="connText">Conectando…</span></span>
+          <button id="homeBtn" class="btn" type="button" title="Volver a la vista general">⌂ Vista general</button>
+          <button id="rotateBtn" class="btn" type="button" title="Girar la cámara automáticamente">↻ Auto-rotar</button>
+          <button id="meetingBtn" class="btn btn--meeting" type="button" title="Convocar a reunión en la sala de conferencias">📋 Reunión</button>
+          <button id="demoBtn" class="btn btn--primary" type="button">▶ Ver demo</button>
+          <button id="resetBtn" class="btn" type="button">Limpiar</button>
+          <a class="btn btn--accent" href="/">Vista 2D</a>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="stage" aria-label="Oficina virtual 3D de agentes">
+          <div class="canvas-wrap" id="canvasWrap">
+            <canvas id="office3d" aria-label="Oficina 3D de agentes del proyecto"></canvas>
+            <div class="camera-hint">Arrastra para orbitar · rueda para zoom · clic en un agente o en el equipo para enfocarlo</div>
+          </div>
+          <div class="stage-footer">
+            <p class="stage-hint">
+              Cada agente tiene su oficina de vidrio. Cuando están inactivos salen a tomar café, jugar al foosball o descansar; y cada tanto se reúnen en la sala de conferencias para investigar el proyecto y proponer mejoras.
+            </p>
+            <div class="legend" aria-label="Estados de los agentes">
+              <span><i class="lg lg--working"></i>Trabajando</span>
+              <span><i class="lg lg--waiting"></i>Esperando aprobación</span>
+              <span><i class="lg lg--meeting"></i>Reunión</span>
+              <span><i class="lg lg--break"></i>Descanso</span>
+              <span><i class="lg lg--idle"></i>En escritorio</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Equipo</h2>
+              <span id="teamSummary" class="muted"></span>
+            </div>
+            <div id="roster" class="roster"></div>
+          </section>
+
+          <section id="agentDetail" class="panel agent-detail" hidden aria-live="polite"></section>
+
+          <section class="panel panel--proposals">
+            <div class="panel-head">
+              <h2>Propuestas de mejora</h2>
+              <span id="proposalCount" class="muted"></span>
+            </div>
+            <div id="meetingStatus" class="meeting-status" hidden></div>
+            <ul id="proposals" class="proposals" aria-live="polite"></ul>
+          </section>
+
+          <section class="panel panel--feed">
+            <div class="panel-head">
+              <h2>Actividad</h2>
+              <span id="feedCount" class="muted"></span>
+            </div>
+            <div class="chatter-row">
+              <label for="chatterSelect">Charlas y reuniones</label>
+              <select id="chatterSelect" class="mini-select" title="Charlas de descanso y reuniones de mejora: Fijas investiga localmente sin costo; IA usa OpenCode y consume tokens">
+                <option value="fixed">Fijas / locales (sin costo)</option>
+                <option value="ai">IA (consume tokens)</option>
+                <option value="off">Apagadas</option>
+              </select>
+            </div>
+            <ol id="feed" class="feed" aria-live="polite"></ol>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/3d/app.js"></script>
+  </body>
+</html>

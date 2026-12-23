@@ -1,14 +1,21 @@
 {
   "name": "opencode-agent-office",
-  "version": "0.2.0",
-  "description": "Plugin de OpenCode V2 que reporta la actividad de los agentes a Agent Office (oficina 2D/3D).",
+  "version": "0.3.0",
+  "description": "Plugin de OpenCode V2 + servidor y oficina 2D/3D (Agent Office) con oficinas de vidrio, sala de conferencias y reuniones que proponen mejoras para el proyecto.",
   "type": "module",
   "exports": {
     ".": "./index.ts"
   },
+  "scripts": {
+    "start": "node server.mjs",
+    "install-plugin": "node install.mjs"
+  },
   "files": [
     "index.ts",
     "install.mjs",
+    "server.mjs",
+    "public",
+    "public3d",
     "README.md"
   ],
   "keywords": [
@@ -16,10 +23,11 @@
     "opencode-plugin",
     "agents",
     "multi-agent",
-    "dashboard"
+    "dashboard",
+    "threejs",
+    "office"
   ],
   "dependencies": {
     "@opencode/plugin": "^2.5.1"
   }
 }
-
