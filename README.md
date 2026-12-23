@@ -18,9 +18,12 @@ vista 3D).
 - Etiqueta cada evento con `projectId` (ruta normalizada del proyecto),
   `project` (nombre de la carpeta) y `directory`, para que la oficina pueda
   separar varios proyectos.
-- Solo comparte el nombre de la herramienta y una etiqueta corta y segura
-  (archivo, patrón, primer token de un comando). **Nunca** envía prompts,
-  contenido de archivos, resultados de herramientas ni secretos.
+- Envía el nombre de la herramienta y una etiqueta corta y segura (archivo,
+  patrón, primer token de un comando), además de fragmentos recortados de los
+  mensajes de los agentes para las burbujas de diálogo (sin bloques de código,
+  máx. ~150 caracteres). **Nunca** envía prompts del usuario, contenido de
+  archivos, resultados de herramientas ni secretos. El diálogo se puede
+  desactivar con `AGENT_OFFICE_SPEECH=0`.
 
 ## Requisitos
 
@@ -75,6 +78,7 @@ En ese caso necesitás ejecutar `npm install` dentro de este repositorio.
 | Variable | Default | Uso |
 | --- | --- | --- |
 | `AGENT_OFFICE_URL` | `http://127.0.0.1:4599` | URL del servidor de Agent Office. |
+| `AGENT_OFFICE_SPEECH` | `1` | Con `0` no envía los textos de diálogo (solo herramientas y estados). |
 
 ## Eventos que envía
 
@@ -83,7 +87,8 @@ En ese caso necesitás ejecutar `npm install` dentro de este repositorio.
 | `hello` | Al cargar el plugin y cada 15 s (heartbeat con versión de OpenCode). |
 | `session` | Sesión creada, agente seleccionado o renombrado. |
 | `status` | Inicio/fin de ejecución, espera de permiso, `working` / `waiting` / `idle`. |
-| `tool` | Antes y después de ejecutar una herramienta. |
+| `tool` | Antes y después de ejecutar una herramienta (incluye `speech` con la descripción breve si es una delegación a subagente). |
+| `say` | Fragmento de lo que dice un agente (mensaje intermedio o respuesta final) para las burbujas de diálogo. |
 | `skill` | Skill activada. |
 | `removed` | Sesión eliminada. |
 

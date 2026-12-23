@@ -2,6 +2,8 @@ import { Plugin } from "@opencode/plugin"
 
 const OFFICE_URL = (process.env.AGENT_OFFICE_URL ?? "http://127.0.0.1:4599").replace(/\/+$/, "")
 const REQUEST_TIMEOUT_MS = 900
+// Las burbujas de diálogo (texto de agentes) se pueden desactivar con AGENT_OFFICE_SPEECH=0
+const SPEECH_ENABLED = process.env.AGENT_OFFICE_SPEECH !== "0"
 
 function normalizeDir(value: unknown): string {
   if (typeof value !== "string") return ""
@@ -45,6 +47,43 @@ function summarizeInput(tool: string, input: unknown): string | undefined {
   }
 
   return undefined
+}
+
+/**
+ * Limpia un texto para mostrarlo como burbuja de diálogo: quita bloques de
+ * código, enlaces, marcas de Markdown y recorta a `max` caracteres.
+ */
+function cleanSpeech(value: unknown, max = 140): string | undefined {
+  if (typeof value !== "string") return undefined
+  const clean = value
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+[.)]\s+/gm, "")
+    .replace(/[*_>#~|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!clean) return undefined
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean
+}
+
+/** Extrae la instrucción breve cuando el agente delega en un subagente. */
+function speechFromToolInput(tool: string, input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined
+  const data = input as Record<string, unknown>
+  const name = tool.toLowerCase()
+  const isDelegation =
+    name === "subagent" ||
+    name === "task" ||
+    name === "delegate" ||
+    "subagent_type" in data ||
+    (typeof data.prompt === "string" && typeof data.description === "string")
+  if (!isDelegation) return undefined
+  return cleanSpeech(data.description, 90) || cleanSpeech(data.prompt, 120) || short(data.title, 90)
 }
 
 export default Plugin.define({
@@ -103,6 +142,7 @@ export default Plugin.define({
         agent: event.agent,
         tool: event.tool,
         detail: summarizeInput(event.tool, event.input),
+        speech: SPEECH_ENABLED ? speechFromToolInput(event.tool, event.input) : undefined,
       })
     })
 
@@ -163,6 +203,14 @@ export default Plugin.define({
             case "session.idle":
               if (sessionID) post({ kind: "status", sessionID, status: "idle" })
               break
+            case "session.text.ended": {
+              // respuesta (o mensaje intermedio) del agente: se muestra como diálogo
+              if (SPEECH_ENABLED && sessionID && known) {
+                const speech = cleanSpeech(data.text, 150)
+                if (speech) post({ kind: "say", sessionID, text: speech })
+              }
+              break
+            }
             case "session.skill.activated":
               if (sessionID) post({ kind: "skill", sessionID, name: data.name })
               break
