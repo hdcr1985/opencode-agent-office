@@ -1,0 +1,24 @@
+{
+  "name": "opencode-agent-office",
+  "version": "0.1.0",
+  "description": "Plugin de OpenCode V2 que reporta la actividad de los agentes a Agent Office (oficina 2D/3D).",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "install.mjs",
+    "README.md"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "agents",
+    "multi-agent",
+    "dashboard"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "^2.5.1"
+  }
+}
