@@ -69,8 +69,8 @@ registra arquitectura, decisiones, estado e historial.
   muestran la pantalla de marca **ST CENTAURO** cuando el agente no trabaja y el
   proyecto activo cuando trabaja; el cartel de pared dice «<proyecto> ·
   OFICINA AGENTES STC» y el rack/póster usan ST Centauro.
-- Último commit subido: `447ad18` y `9bb4dc6` (v0.7.0); la v0.8.0 se sube en
-  el commit de esta versión.
+- Último commit subido: `683b171` (v0.8.0), más el ajuste de documentación
+  posterior.
 
 ## Arquitectura
 
@@ -632,7 +632,7 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   variables, problemas) y versión `0.7.0`; `package.json`/`package-lock.json`
   con `@andresaya/edge-tts`.
 
-### v0.8.0 — (2026-12-24, commit de esta versión) — Interfaz Metronic y marca STC
+### v0.8.0 — `683b171` (2026-12-24) — Interfaz Metronic y marca STC
 - **Marca**: títulos y topbar «Oficina Agentes STC» (marca STC); fallbacks de
   proyecto y signo de pared «<proyecto> · OFICINA AGENTES STC»; monitor 2D/3D
   con pantalla de marca ST CENTAURO cuando el agente no trabaja; monitor en
