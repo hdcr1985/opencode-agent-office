@@ -180,7 +180,7 @@ const BUBBLE_TONES = {
 function emptyProject() {
   return {
     id: "",
-    project: "Agent Office",
+    project: "Oficina Agentes STC",
     version: "",
     pluginSeenAt: 0,
     pluginAlive: false,
@@ -529,7 +529,7 @@ signLogo.src = new URL("./assets/st-centauro-emblem.png", import.meta.url).href;
 function drawSign(c, projectName) {
   const company = "ST Centauro C.A";
   const tagline = "SOLUCIONES TECNOLÓGICAS C.A.";
-  const subtitle = `${projectName && projectName.trim() ? projectName.trim() : "Agent Office"} · AGENT OFFICE`.toUpperCase();
+  const subtitle = `${projectName && projectName.trim() ? projectName.trim() : "ST Centauro"} · OFICINA AGENTES STC`.toUpperCase();
   const x = 710;
   const y = 10;
   const w = 500;
@@ -771,7 +771,7 @@ function drawRackBase(c) {
   c.font = `700 9.5px ${FONT}`;
   c.textAlign = "left";
   c.textBaseline = "middle";
-  c.fillText("VERIFYCODE · API", x + 12, y + 15);
+  c.fillText("ST CENTAURO · API", x + 12, y + 15);
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 2; col++) {
       rr(c, x + 12 + col * 50, y + 25 + row * 12, 40, 9, 2);
@@ -2228,18 +2228,35 @@ function drawScreen(c, st, t) {
   c.fillStyle = bg;
   c.fillRect(sx, sy, sw, sh);
 
-  if (!session) {
+  if (!working) {
+    // Pantalla de marca cuando el agente no está trabajando (sin sesión, en espera o inactivo)
     const off = c.createLinearGradient(sx, sy, sx + sw, sy + sh);
     off.addColorStop(0, "rgba(255,255,255,.07)");
     off.addColorStop(0.5, "rgba(255,255,255,0)");
     off.addColorStop(1, "rgba(255,255,255,.03)");
     c.fillStyle = off;
     c.fillRect(sx, sy, sw, sh);
+    c.beginPath();
+    c.arc(sx + sw / 2, sy + 11, 5.2, 0, Math.PI * 2);
+    c.fillStyle = "rgba(37, 99, 235, 0.25)";
+    c.fill();
+    c.strokeStyle = "rgba(96, 165, 250, 0.65)";
+    c.lineWidth = 1;
+    c.stroke();
+    c.fillStyle = "rgba(147, 197, 253, 0.92)";
+    c.font = `800 5.5px ${FONT}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("STC", sx + sw / 2, sy + 11.3);
+    c.fillStyle = "rgba(226, 232, 240, 0.78)";
+    c.font = `700 7.2px ${FONT}`;
+    c.fillText("ST CENTAURO", sx + sw / 2, sy + 25);
+    c.fillStyle = "rgba(148, 163, 184, 0.58)";
+    c.font = `600 4.6px ${FONT}`;
+    c.fillText("OFICINA AGENTES", sx + sw / 2, sy + 33.5);
     c.restore();
     return;
   }
-
-  c.globalAlpha = working ? 1 : waiting ? 0.88 : 0.6;
 
   switch (st.screen) {
     case "dashboard": {
@@ -4040,7 +4057,7 @@ function selectProject(id) {
 }
 
 function renderUI() {
-  const project = serverState.project || "Agent Office";
+  const project = serverState.project || "Oficina Agentes STC";
   projectLabel.textContent = serverState.version ? `${project} · OpenCode v${serverState.version}` : project;
   const hasProject = Boolean(serverState.id);
   demoBtn.disabled = !hasProject || Boolean(serverState.demoRunning);

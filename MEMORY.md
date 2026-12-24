@@ -14,7 +14,7 @@ registra arquitectura, decisiones, estado e historial.
 - **Nombre**: OpenCode Agent Office (`opencode-agent-office`).
 - **Repositorio**: <https://github.com/hdcr1985/opencode-agent-office> (rama `main`).
 - **Ruta local**: `C:\xampp\htdocs\opencode-agent-office`.
-- **Versión actual**: `0.7.0`.
+- **Versión actual**: `0.8.0`.
 - **Stack**:
   - Plugin OpenCode V2 en TypeScript (`index.ts`, dependencia `@opencode/plugin ^2.5.1`).
   - Servidor local en Node.js ESM (`server.mjs`, Node 18+). Dependencias:
@@ -60,8 +60,17 @@ registra arquitectura, decisiones, estado e historial.
   respaldo a `speechSynthesis` del navegador también filtrado por género. El
   audio solo se genera si el cliente envía `tts: true`; `AGENT_OFFICE_TTS=0`
   lo desactiva.
-- Último commit subido: `447ad18` (v0.7.0), más el ajuste de documentación
-  posterior.
+- **Interfaz Metronic y marca STC** (v0.8.0): la web se llama **Oficina
+  Agentes STC** (marca STC, título y fallbacks); `public/metronic-theme.css`
+  aplica el tema oscuro de Metronic v9.4.10 extraído de
+  `proyecto_base_metronic` (zinc-950/800, blue-600, Inter) sobre topbar,
+  tarjetas, roster y los paneles Reunión por voz (tabla Hablante/Mensaje/Hora),
+  Propuestas de mejora y Actividad (tabla Hora/Agente/Actividad). Los monitores
+  muestran la pantalla de marca **ST CENTAURO** cuando el agente no trabaja y el
+  proyecto activo cuando trabaja; el cartel de pared dice «<proyecto> ·
+  OFICINA AGENTES STC» y el rack/póster usan ST Centauro.
+- Último commit subido: `447ad18` y `9bb4dc6` (v0.7.0); la v0.8.0 se sube en
+  el commit de esta versión.
 
 ## Arquitectura
 
@@ -136,6 +145,22 @@ public3d/  (3D)  app.js, world.js, textures.js, avatars.js, sim.js, config.js, v
   `getAgentGender(id)` (orchestrator, database-specialist, backend-specialist
   y security-specialist hombres; module-architect, frontend-specialist,
   qa-specialist y seo-specialist mujeres), compartido por servidor, 2D y 3D.
+- **`public/metronic-theme.css`**: capa visual compartida por 2D y 3D cargada
+  después de `style.css`/`3d/style.css`. Define tokens Metronic v9.4.10 en modo
+  oscuro (`--kt-*`: background/card `#09090b`, border `#27272a`, primary
+  `#2563eb`, muted `#18181b`, radios 8/12 px, Inter) y reemplaza/armoniza
+  topbar (`kt-header`), botones (`kt-btn`), badges, selects/inputs, tarjetas
+  (`kt-card`), roster, ficha del agente y los tres paneles pedidos: Reunión por
+  voz (tabla `kt-table` con thead sticky), Propuestas de mejora (lista con
+  chips/badges y botones) y Actividad (tabla Hora/Agente/Actividad). Sidebar de
+  432 px en escritorio (media query ≥1181 px) y ajustes responsive.
+- **HTML 2D/3D** (`public/index.html`, `public3d/index.html`): `<html
+  class="dark">`, Inter desde Google Fonts (respaldo system-ui), marca **STC** y
+  título **Oficina Agentes STC**, paneles con `.panel-body`, iconos SVG, tabla
+  de voz `<table><tbody id="voiceTranscript">`, cabecera de columnas de
+  Actividad y IDs existentes conservados. `voice-client.mjs` renderiza ahora
+  filas `<tr>` (Hablante/Mensaje/Hora) con estados user/agent/pending/empty en
+  `renderTranscript`.
 - **`public/office-style.mjs`**: catálogo compartido (servidor y ambas vistas)
   de temas (12), plantas (6), cuadros (6) y objetos (8), con
   `resolveOfficeStyle`, `officeStyleColor`, `describeOfficeStyle` y emojis.
@@ -471,6 +496,22 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
     `pickVoiceAgent`; un solo agente responde por turno (el que hable queda
     resaltado, con burbuja y voz propia), lo que evita 8 llamadas simultáneas
     por mensaje.
+18. **Interfaz Metronic y marca STC**: se tomó el tema oscuro y los componentes
+    de Metronic v9.4.10 de `proyecto_base_metronic/dist/assets/css/styles.css`
+    (tokens zinc-950/900/800, blue-600, radios y tipografía Inter) y se aplicaron
+    en una capa CSS propia (`public/metronic-theme.css`) en vez de incrustar el
+    bundle Tailwind completo de 479 KB, porque la oficina usa clases propias y
+    canvases; así ambas vistas comparten tokens y componentes (`kt-card`,
+    `kt-table`, `kt-btn`, `kt-badge`) sin romper el layout existente. La tabla
+    de voz pasó de `<ol>` a `<table>` real con `tbody#voiceTranscript`; Actividad
+    tiene cabecera Hora/Agente/Actividad y filas grid alineadas. La marca visible
+    es **Oficina Agentes STC** / **STC**; el cartel de pared conserva el
+    proyecto activo + OFICINA AGENTES STC. Los monitores muestran ST CENTAURO
+    cuando el agente no está trabajando (`!working`, incluidos sin sesión, en
+    espera o inactivo) y el proyecto activo cuando trabaja; se eliminaron los
+    textos fijos «VerifyCode» de monitores, rack y póster (solo queda la regex de
+    selección por defecto de proyecto). Inter se carga desde Google Fonts con
+    respaldo a la fuente del sistema si no hay internet.
 
 ## Historial de versiones
 
@@ -591,6 +632,22 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   variables, problemas) y versión `0.7.0`; `package.json`/`package-lock.json`
   con `@andresaya/edge-tts`.
 
+### v0.8.0 — (2026-12-24, commit de esta versión) — Interfaz Metronic y marca STC
+- **Marca**: títulos y topbar «Oficina Agentes STC» (marca STC); fallbacks de
+  proyecto y signo de pared «<proyecto> · OFICINA AGENTES STC»; monitor 2D/3D
+  con pantalla de marca ST CENTAURO cuando el agente no trabaja; monitor en
+  marcha con el proyecto activo (sin «VerifyCode» fijo); rack/póster con
+  ST CENTAURO/STC OPS.
+- **Metronic**: nuevo `public/metronic-theme.css` (tokens oscuros y componentes
+  de Metronic v9.4.10 de `proyecto_base_metronic`), Inter en ambas vistas,
+  topbar/botones/inputs/badges/roster/ficha armonizados, sidebar 432 px.
+- **Paneles**: Reunión por voz como tabla real Hablante/Mensaje/Hora (nuevo
+  `renderTranscript` con `<tr>`, cabecera sticky, scroll), Propuestas de mejora
+  como lista Metronic con chips/badges/botones, Actividad como tabla compacta
+  Hora/Agente/Actividad con cabecera y filas alineadas.
+- README (sección «Interfaz Metronic y marca STC», estructura, vida en la
+  oficina), `package.json` versión `0.8.0` y esta memoria actualizados.
+
 ### Documentación — memoria del proyecto
 - Se agrega `MEMORY.md` (este archivo) con arquitectura, datos, flujos,
   decisiones e historial.
@@ -673,6 +730,21 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
     (voz masculina local) y no con Helena/Laura; sin excepciones.
   - `POST /voice/meeting/start` / `end` y la sala de voz siguen funcionando
     con los cambios (probado con Pushmasters y en el flujo 2D).
+- v0.8.0:
+  - `node --check` OK en `public/app.js`, `public3d/app.js`,
+    `public3d/textures.js`, `public/voice-client.mjs`, `server.mjs`.
+  - CDP Chrome headless (1600×1100) en 2D y 3D: títulos «Oficina Agentes STC» /
+    «Oficina Agentes STC · 3D», marca STC, hojas `style.css` +
+    `metronic-theme.css` + Inter cargadas, panel `rgb(9, 9, 11)` con borde
+    `rgb(39, 39, 42)` y radio 12 px, sidebar/grid 432 px, sin overflow
+    horizontal (`overflowX = -15` por scrollbar), 8 propuestas y 50 filas de
+    feed renderizadas, cabecera de Actividad «Hora Agente Actividad» con
+    columnas 52/100/194 px, sin errores de consola ni excepciones. Se inyectaron
+    filas de muestra en la tabla de voz para revisar visualmente el layout
+    (Hablante/Mensaje/Hora) y se guardaron capturas en el temp del entorno.
+  - Se verificó que no quedan textos visibles fijos «VerifyCode»/«Agent Office»
+    en HTML, CSS, `public/app.js`, `public3d/app.js` ni `textures.js` (solo la
+    regex de selección por defecto de proyecto en los clientes).
 
 ## Limitaciones conocidas y próximos pasos posibles
 
@@ -698,6 +770,10 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   la reunión por voz y los MP3 temporales no se persisten en `data/`. Los
   agentes ocupados (sesión `working`/`waiting`) no asisten a la sala; la
   reunión por voz se cierra sola tras 4 min sin actividad.
+- **Tipografía Metronic**: Inter se carga desde Google Fonts (como en
+  `proyecto_base_metronic`); si no hay internet, el CSS cae a `ui-sans-serif` /
+  `system-ui` sin romper el layout. El bundle Tailwind completo de Metronic no
+  se copió: solo sus tokens y componentes en `public/metronic-theme.css`.
 - **Feed y sesiones en memoria**: se pierden al reiniciar el servidor.
 - **Ejecución**: requiere el servicio de OpenCode activo y consume tokens;
   permisos `allow` implican riesgo si el proyecto no tiene buenos contratos;

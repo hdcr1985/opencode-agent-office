@@ -533,48 +533,52 @@ export function initVoicePanel({ agents = [] } = {}) {
     const lines = voice?.transcript || [];
     transcriptEl.textContent = "";
     if (!lines.length && !pending) {
-      const empty = document.createElement("li");
-      empty.className = "voice-empty";
-      empty.textContent = "Aún no hay mensajes en esta reunión.";
-      transcriptEl.append(empty);
+      const emptyRow = document.createElement("tr");
+      emptyRow.className = "voice-row voice-row--empty";
+      const cell = document.createElement("td");
+      cell.colSpan = 3;
+      cell.className = "voice-empty";
+      cell.textContent = "Aún no hay mensajes en esta reunión.";
+      emptyRow.append(cell);
+      transcriptEl.append(emptyRow);
       return;
     }
+    const row = (who, text, time, kind, color) => {
+      const tr = document.createElement("tr");
+      tr.className = `voice-row voice-row--${kind}`;
+      tr.style.setProperty("--voice-color", color);
+      const whoCell = document.createElement("td");
+      whoCell.className = "voice-cell voice-cell-who";
+      const dot = document.createElement("span");
+      dot.className = "voice-dot";
+      const name = document.createElement("span");
+      name.className = "voice-name";
+      name.textContent = who;
+      whoCell.append(dot, name);
+      const textCell = document.createElement("td");
+      textCell.className = "voice-cell voice-cell-text";
+      textCell.textContent = text;
+      const timeCell = document.createElement("td");
+      timeCell.className = "voice-cell voice-cell-time";
+      timeCell.textContent = time;
+      tr.append(whoCell, textCell, timeCell);
+      return tr;
+    };
     for (const entry of lines) {
-      const li = document.createElement("li");
       const isUser = entry.role === "user";
       const who = isUser ? "Tú" : labelFor(entry.agent);
-      li.className = `voice-line ${isUser ? "voice-line--user" : "voice-line--agent"}`;
-      li.style.setProperty("--voice-color", isUser ? "#38bdf8" : colorFor(entry.agent));
-
-      const head = document.createElement("div");
-      head.className = "voice-line-who";
-      const nameSpan = document.createElement("span");
-      nameSpan.textContent = who;
-      const timeSpan = document.createElement("span");
-      timeSpan.className = "voice-line-time";
-      timeSpan.textContent = formatClock(entry.t);
-      head.append(nameSpan, timeSpan);
-
-      const body = document.createElement("div");
-      body.className = "voice-line-text";
-      body.textContent = isUser ? `🎤 ${entry.text}` : entry.text;
-      li.append(head, body);
-      transcriptEl.append(li);
+      const color = isUser ? "#38bdf8" : colorFor(entry.agent);
+      transcriptEl.append(row(who, isUser ? `🎤 ${entry.text}` : entry.text, formatClock(entry.t), isUser ? "user" : "agent", color));
     }
     if (pending) {
-      const li = document.createElement("li");
-      li.className = "voice-line voice-line--pending";
-      li.style.setProperty("--voice-color", colorFor(pending.agent));
-      const head = document.createElement("div");
-      head.className = "voice-line-who";
-      head.textContent = labelFor(pending.agent);
-      const body = document.createElement("div");
-      body.className = "voice-line-text";
-      body.textContent = "Está pensando su respuesta…";
-      li.append(head, body);
-      transcriptEl.append(li);
+      const isAuto = pending.agent === AUTO_AGENT;
+      const who = isAuto ? "Equipo" : labelFor(pending.agent);
+      const color = isAuto ? "#2563eb" : colorFor(pending.agent);
+      const tr = row(who, "Está pensando su respuesta…", "…", "pending", color);
+      transcriptEl.append(tr);
     }
-    transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    const wrap = transcriptEl.closest(".voice-table-wrap");
+    if (wrap) wrap.scrollTop = wrap.scrollHeight;
   }
 
   function render() {

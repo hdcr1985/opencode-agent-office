@@ -99,7 +99,7 @@ function simSessions() {
 function emptyProject() {
   return {
     id: "",
-    project: "Agent Office",
+    project: "Oficina Agentes STC",
     version: "",
     pluginSeenAt: 0,
     pluginAlive: false,
@@ -392,13 +392,14 @@ function updateRigVisuals(tSec, tMs, nowPerf, dt, grouped) {
     const session = activeSession(grouped.get(rig.id));
     const status = session ? session.status : "none";
     rig.lastStatus = status;
-    const key = `${session?.sessionID || "none"}:${status}:${session?.updatedAt || 0}`;
-    const animated = status === "working" || status === "waiting";
+    const projectName = serverState.project || "";
+    const key = `${session?.sessionID || "none"}:${status}:${session?.updatedAt || 0}:${projectName}`;
+    const animated = status === "working";
 
     if (rig.screenKey !== key || (animated && nowPerf - rig.lastScreenDraw > 110)) {
       rig.screenKey = key;
       rig.lastScreenDraw = nowPerf;
-      drawMonitorScreen(rig.monitor.ctx, 320, 180, rig.cfg, session, tMs);
+      drawMonitorScreen(rig.monitor.ctx, 320, 180, rig.cfg, session, tMs, projectName);
       rig.monitor.texture.needsUpdate = true;
     }
 
@@ -1342,7 +1343,7 @@ function updateConnection() {
 }
 
 function renderUI() {
-  const project = serverState.project || "Agent Office";
+  const project = serverState.project || "Oficina Agentes STC";
   projectLabel.textContent = serverState.version ? `${project} · OpenCode v${serverState.version}` : project;
   const hasProject = Boolean(serverState.id);
   demoBtn.disabled = !hasProject || Boolean(serverState.demoRunning);

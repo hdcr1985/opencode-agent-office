@@ -121,6 +121,37 @@ lienzo de 1920 × 1200 en 2D.
   burbujas. En 3D caminan hasta la sala, se sientan, gesticulan al hablar y
   vuelven a su oficina.
 
+### Interfaz Metronic y marca STC
+
+La web usa la identidad **Oficina Agentes STC** (marca **STC** en la barra
+superior, título de la página y fallback de proyecto) y un tema oscuro basado en
+**Metronic v9.4.10**, tomado de `proyecto_base_metronic`:
+
+- **Tokens y tipografía**: fondo `zinc-950`, tarjetas con borde `zinc-800`,
+  primario `blue-600`, radios de 8/12 px y tipografía **Inter** (Google Fonts,
+  con respaldo a la fuente del sistema si no hay internet). Los estilos viven en
+  `public/metronic-theme.css`, cargado después de `style.css` y `3d/style.css`
+  para que ambas vistas compartan el mismo lenguaje visual (`kt-card`,
+  `kt-table`, `kt-btn`, `kt-badge`, `kt-input`).
+- **Panel Reunión por voz**: tabla Metronic con columnas **Hablante · Mensaje ·
+  Hora**, cabecera fija, filas con hover, estados de escucha/pensando/error en
+  badges y controles (`select`, casilla y botones) con el estilo de Metronic.
+- **Panel Propuestas de mejora**: lista tipo tarjeta Metronic con chips de área,
+  prioridad y responsable, estados de ejecución como badges y botones
+  primario/secundario compactos; el panel de reunión/autonomía se integra en la
+  misma tarjeta.
+- **Panel Actividad**: tabla Metronic compacta con columnas **Hora · Agente ·
+  Actividad**, iconos de tipo de evento, filas con separadores y scroll propio;
+  el selector de charlas/reuniones queda como barra de herramientas del panel.
+- **Resto de la interfaz**: barra superior tipo `kt-header`, botones, selects,
+  roster de agentes, ficha del agente y barra lateral de 432 px (en escritorio)
+  usan los mismos tokens y radios; en pantallas angostas se apilan como antes.
+- **Marca en la oficina**: el cartel de pared muestra el proyecto activo seguido
+  de **OFICINA AGENTES STC**; cuando un agente **no está trabajando** (sin
+  sesión, en espera o inactivo) su monitor muestra la pantalla de marca
+  **ST CENTAURO** (monograma STC) en 2D y 3D; cuando trabaja muestra el proyecto
+  activo en la pantalla. El rack de API y el póster usan **ST CENTAURO**.
+
 ### Varios proyectos
 
 El plugin etiqueta cada evento con `projectId` (ruta normalizada), `project`
@@ -140,7 +171,10 @@ proyecto y ambas vistas tienen un **selector de proyecto** arriba a la derecha
 
 - Escritorios con monitor animado según el rol (dashboard, blueprint, tabla SQL,
   código, UI, escudo, checklist o gráfico SEO), teclado, taza y credencial; cada
-  avatar tiene peinado, anteojos, auriculares, barba y parpadeo propios.
+  avatar tiene peinado, anteojos, auriculares, barba y parpadeo propios. Cuando
+  el agente no está trabajando, su monitor muestra la pantalla de marca
+  **ST CENTAURO** (no el nombre de otro proyecto); al trabajar muestra el
+  proyecto activo.
 - Cuando un agente está inactivo camina por pasillos y puertas para tomar café,
   descansar en el sillón o los pufs, jugar al foosball, usar el arcade o revisar
   el rack. Si empieza una tarea o una aprobación, vuelve rápido a su escritorio.
@@ -460,7 +494,7 @@ ejecución quedan en `data/` (ignorado por git): `settings.json`,
 index.ts          Plugin de OpenCode V2 (entrypoint del paquete)
 install.mjs       Instalador del plugin en proyectos de OpenCode
 server.mjs        Servidor HTTP + SSE + estáticos (/ y /3d), estado por proyecto
-public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs + voice-client.mjs
+public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs + voice-client.mjs + metronic-theme.css
 public3d/         Vista 3D (Three.js local en vendor/), texturas y simulación
 package.json      Metadatos y dependencia @opencode/plugin
 README.md         Uso, instalación, API y solución de problemas

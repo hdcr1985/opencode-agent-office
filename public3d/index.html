@@ -1,10 +1,14 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" class="dark" data-kt-theme-mode="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VerifyCode · Agent Office 3D</title>
+    <title>Oficina Agentes STC · 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/3d/style.css" />
+    <link rel="stylesheet" href="/metronic-theme.css" />
     <script type="importmap">
       {
         "imports": {
@@ -18,10 +22,10 @@
     <div class="app">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">VC</div>
+          <div class="brand-mark" aria-hidden="true">STC</div>
           <div>
-            <h1>Agent Office <span class="tag-3d">3D</span></h1>
-            <p id="projectLabel" class="muted">VerifyCode</p>
+            <h1>Oficina Agentes STC <span class="tag-3d">3D</span></h1>
+            <p id="projectLabel" class="muted">ST Centauro</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -58,69 +62,111 @@
         </section>
 
         <aside class="sidebar">
-          <section class="panel">
-            <div class="panel-head">
-              <h2>Equipo</h2>
-              <span id="teamSummary" class="muted"></span>
+          <section class="panel panel--team kt-card">
+            <div class="panel-head kt-card-header">
+              <h2 class="kt-card-title">
+                <span class="panel-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </span>
+                Equipo
+              </h2>
+              <span id="teamSummary" class="panel-badge"></span>
             </div>
             <div id="roster" class="roster"></div>
           </section>
 
-          <section id="agentDetail" class="panel agent-detail" hidden aria-live="polite"></section>
+          <section id="agentDetail" class="panel agent-detail kt-card" hidden aria-live="polite"></section>
 
-          <section id="voicePanel" class="panel panel--voice" aria-label="Reunión por voz">
-            <div class="panel-head">
-              <h2>Reunión por voz</h2>
-              <span id="voiceStatus" class="muted">En espera</span>
+          <section id="voicePanel" class="panel panel--voice kt-card" aria-label="Reunión por voz">
+            <div class="panel-head kt-card-header">
+              <h2 class="kt-card-title">
+                <span class="panel-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                </span>
+                Reunión por voz
+              </h2>
+              <span id="voiceStatus" class="panel-badge">En espera</span>
             </div>
-            <div class="voice-controls">
-              <select id="voiceAgent" class="mini-select" title="Agente que responde por voz"></select>
-              <label class="voice-tts" title="Leer las respuestas en voz alta con la voz del navegador">
-                <input type="checkbox" id="voiceTts" checked />
-                <span>🔊 Leer respuestas</span>
+            <div class="panel-body">
+              <div class="voice-controls">
+                <select id="voiceAgent" class="mini-select" title="Agente que responde por voz"></select>
+                <label class="voice-tts" title="Leer las respuestas en voz alta con la voz neuronal o la del navegador">
+                  <input type="checkbox" id="voiceTts" checked />
+                  <span>🔊 Leer respuestas</span>
+                </label>
+              </div>
+              <div class="voice-actions">
+                <button id="voiceMicBtn" class="btn btn--voice" type="button" title="Hablar por micrófono">🎙 Hablar</button>
+                <button id="voiceStopBtn" class="btn" type="button" title="Interrumpir la respuesta en curso" disabled>■ Detener</button>
+                <button id="voiceLeaveBtn" class="btn" type="button" title="Terminar la reunión por voz y enviar a los agentes a sus escritorios" disabled>Terminar</button>
+                <button id="voiceNewBtn" class="btn" type="button" title="Empezar una reunión nueva (borra la conversación y termina la actual)" disabled>Nueva</button>
+              </div>
+              <p id="voiceHint" class="voice-hint" aria-live="polite"></p>
+              <div class="voice-table-wrap">
+                <table class="kt-table voice-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Hablante</th>
+                      <th scope="col">Mensaje</th>
+                      <th scope="col" class="voice-th-time">Hora</th>
+                    </tr>
+                  </thead>
+                  <tbody id="voiceTranscript" aria-live="polite"></tbody>
+                </table>
+              </div>
+              <form id="voiceForm" class="voice-form">
+                <input id="voiceInput" type="text" placeholder="O escribe tu mensaje…" autocomplete="off" maxlength="800" />
+                <button id="voiceSendBtn" class="btn btn--primary" type="submit">Enviar</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel panel--proposals kt-card">
+            <div class="panel-head kt-card-header">
+              <h2 class="kt-card-title">
+                <span class="panel-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
+                </span>
+                Propuestas de mejora
+              </h2>
+              <span id="proposalCount" class="panel-badge"></span>
+            </div>
+            <div class="panel-body panel-body--proposals">
+              <div id="meetingStatus" class="meeting-status" hidden></div>
+              <label class="autonomy-row" title="Si está activo, los agentes ejecutan solos las propuestas pendientes en el proyecto con OpenCode (consume tokens y modifica archivos; no hace commit)">
+                <input type="checkbox" id="autonomyToggle" />
+                <span>🤖 Autonomía: los agentes ejecutan las propuestas por su cuenta</span>
               </label>
+              <ul id="proposals" class="proposals" aria-live="polite"></ul>
             </div>
-            <div class="voice-actions">
-              <button id="voiceMicBtn" class="btn btn--voice" type="button" title="Hablar por micrófono">🎙 Hablar</button>
-              <button id="voiceStopBtn" class="btn" type="button" title="Interrumpir la respuesta en curso" disabled>■ Detener</button>
-              <button id="voiceLeaveBtn" class="btn" type="button" title="Terminar la reunión por voz y enviar a los agentes a sus escritorios" disabled>Terminar</button>
-              <button id="voiceNewBtn" class="btn" type="button" title="Empezar una reunión nueva (borra la conversación y termina la actual)">Nueva</button>
-            </div>
-            <p id="voiceHint" class="voice-hint" aria-live="polite"></p>
-            <ol id="voiceTranscript" class="voice-transcript" aria-live="polite"></ol>
-            <form id="voiceForm" class="voice-form">
-              <input id="voiceInput" type="text" placeholder="O escribe tu mensaje…" autocomplete="off" maxlength="800" />
-              <button id="voiceSendBtn" class="btn" type="submit">Enviar</button>
-            </form>
           </section>
 
-          <section class="panel panel--proposals">
-            <div class="panel-head">
-              <h2>Propuestas de mejora</h2>
-              <span id="proposalCount" class="muted"></span>
+          <section class="panel panel--feed kt-card">
+            <div class="panel-head kt-card-header">
+              <h2 class="kt-card-title">
+                <span class="panel-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                </span>
+                Actividad
+              </h2>
+              <span id="feedCount" class="panel-badge"></span>
             </div>
-            <div id="meetingStatus" class="meeting-status" hidden></div>
-            <label class="autonomy-row" title="Si está activo, los agentes ejecutan solos las propuestas pendientes en el proyecto con OpenCode (consume tokens y modifica archivos; no hace commit)">
-              <input type="checkbox" id="autonomyToggle" />
-              <span>🤖 Autonomía: los agentes ejecutan las propuestas por su cuenta</span>
-            </label>
-            <ul id="proposals" class="proposals" aria-live="polite"></ul>
-          </section>
-
-          <section class="panel panel--feed">
-            <div class="panel-head">
-              <h2>Actividad</h2>
-              <span id="feedCount" class="muted"></span>
+            <div class="panel-body panel-body--feed">
+              <div class="chatter-row">
+                <label for="chatterSelect">Charlas y reuniones</label>
+                <select id="chatterSelect" class="mini-select" title="Charlas de descanso y reuniones de mejora: Fijas investiga localmente sin costo; IA usa OpenCode y consume tokens">
+                  <option value="fixed">Fijas / locales (sin costo)</option>
+                  <option value="ai">IA (consume tokens)</option>
+                  <option value="off">Apagadas</option>
+                </select>
+              </div>
+              <div class="feed-head" aria-hidden="true">
+                <span>Hora</span>
+                <span>Agente</span>
+                <span>Actividad</span>
+              </div>
+              <ol id="feed" class="feed" aria-live="polite"></ol>
             </div>
-            <div class="chatter-row">
-              <label for="chatterSelect">Charlas y reuniones</label>
-              <select id="chatterSelect" class="mini-select" title="Charlas de descanso y reuniones de mejora: Fijas investiga localmente sin costo; IA usa OpenCode y consume tokens">
-                <option value="fixed">Fijas / locales (sin costo)</option>
-                <option value="ai">IA (consume tokens)</option>
-                <option value="off">Apagadas</option>
-              </select>
-            </div>
-            <ol id="feed" class="feed" aria-live="polite"></ol>
           </section>
         </aside>
       </main>

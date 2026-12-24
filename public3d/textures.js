@@ -520,7 +520,7 @@ function truncateToWidth(g, value, maxWidth) {
 
 /** Dibuja la pantalla de la sala: en espera, convocando, reunión en vivo o finalizada. */
 export function drawConferenceScreen(g, w, h, data = {}) {
-  const project = data.project || "Agent Office";
+  const project = data.project || "Oficina Agentes STC";
   const meeting = data.meeting || null;
   const bg = g.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, "#0a1730");
@@ -935,7 +935,7 @@ export function makeSignTexture(projectName = "") {
   const company = "ST Centauro C.A";
   const tagline = "SOLUCIONES TECNOLÓGICAS C.A.";
   const project = (projectName || "").trim();
-  const subtitle = `${project || "Agent Office"} · AGENT OFFICE`.toUpperCase();
+  const subtitle = `${project || "ST Centauro"} · OFICINA AGENTES STC`.toUpperCase();
   return canvasTexture(1024, 212, (g, w, h) => {
     g.clearRect(0, 0, w, h);
     rr(g, 8, 8, w - 16, h - 16, 46);
@@ -1041,10 +1041,10 @@ export function makePosterTexture() {
     g.fillStyle = "#1e2f5c";
     g.font = "800 40px ui-sans-serif, system-ui, sans-serif";
     g.textAlign = "left";
-    g.fillText("AGENT OPS", 46, h - 84);
+    g.fillText("STC OPS", 46, h - 84);
     g.font = "600 20px ui-sans-serif, system-ui, sans-serif";
     g.fillStyle = "#5b6b8c";
-    g.fillText("VERIFYCODE · SPRINT 14", 46, h - 48);
+    g.fillText("ST CENTAURO · SPRINT 14", 46, h - 48);
   });
 }
 
@@ -1081,7 +1081,7 @@ export function makeRackLabelTexture() {
     g.font = "700 28px ui-monospace, Consolas, monospace";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("VERIFYCODE · API", w / 2, h / 2 + 1);
+    g.fillText("ST CENTAURO · API", w / 2, h / 2 + 1);
   });
 }
 
@@ -1179,42 +1179,88 @@ export function makeArcadeMarqueeTexture() {
 /* ---------- Pantallas de monitores (dinámicas) ---------- */
 const SCREEN_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b"];
 
-export function drawMonitorScreen(g, w, h, cfg, session, tMs) {
+export function drawMonitorScreen(g, w, h, cfg, session, tMs, projectName = "") {
   const t = tMs;
+  const projectLabel = String(projectName || "").trim() || "ST Centauro";
+  const shortProject = projectLabel.length > 16 ? `${projectLabel.slice(0, 15).trimEnd()}…` : projectLabel;
   g.clearRect(0, 0, w, h);
 
   // fondo base
   const bg = g.createLinearGradient(0, 0, w, h);
-  const working = session && session.status === "working";
-  const waiting = session && session.status === "waiting";
-  bg.addColorStop(0, working ? "#0a1832" : "#0a1426");
-  bg.addColorStop(1, "#101d38");
+  const working = Boolean(session && session.status === "working");
+  bg.addColorStop(0, working ? "#0a1832" : "#09090b");
+  bg.addColorStop(1, working ? "#101d38" : "#101014");
   g.fillStyle = bg;
   g.fillRect(0, 0, w, h);
 
-  if (!session) {
+  if (!working) {
+    // Pantalla de marca "ST Centauro" cuando el agente no está trabajando
     const off = g.createLinearGradient(0, 0, w, h);
-    off.addColorStop(0, "rgba(255,255,255,.08)");
+    off.addColorStop(0, "rgba(255,255,255,.065)");
     off.addColorStop(0.45, "rgba(255,255,255,0)");
-    off.addColorStop(1, "rgba(120,170,255,.05)");
+    off.addColorStop(1, "rgba(37, 99, 235, .16)");
     g.fillStyle = off;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(148,163,184,.22)";
-    g.font = "700 11px ui-sans-serif, system-ui, sans-serif";
+
+    g.strokeStyle = "rgba(148, 163, 184, 0.055)";
+    g.lineWidth = 1;
+    for (let x = 0; x <= w; x += 40) {
+      g.beginPath();
+      g.moveTo(x + 0.5, 0);
+      g.lineTo(x + 0.5, h);
+      g.stroke();
+    }
+    for (let y = 0; y <= h; y += 40) {
+      g.beginPath();
+      g.moveTo(0, y + 0.5);
+      g.lineTo(w, y + 0.5);
+      g.stroke();
+    }
+
+    const glow = g.createRadialGradient(w / 2, 64, 4, w / 2, 64, 92);
+    glow.addColorStop(0, "rgba(37, 99, 235, 0.3)");
+    glow.addColorStop(1, "rgba(37, 99, 235, 0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
+
+    // monograma STC
+    g.beginPath();
+    g.arc(w / 2, 62, 27, 0, Math.PI * 2);
+    g.fillStyle = "rgba(24, 24, 27, 0.82)";
+    g.fill();
+    g.strokeStyle = "rgba(96, 165, 250, 0.8)";
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.fillStyle = "#93c5fd";
+    g.font = "800 19px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("V E R I F Y C O D E", w / 2, h / 2 + 24);
+    g.fillText("STC", w / 2, 63);
+
+    // marca
+    g.fillStyle = "rgba(250, 250, 250, 0.95)";
+    g.font = "800 21px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+    g.letterSpacing = "4px";
+    g.fillText("ST CENTAURO", w / 2 + 2, 112);
+    g.letterSpacing = "0px";
+    g.fillStyle = "rgba(161, 161, 170, 0.88)";
+    g.font = "600 10.5px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+    g.letterSpacing = "2px";
+    g.fillText("OFICINA AGENTES STC", w / 2 + 1, 135);
+    g.letterSpacing = "0px";
+
+    g.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    g.lineWidth = 1;
     g.beginPath();
-    g.arc(w / 2, h / 2 - 8, 7, 0, Math.PI * 2);
-    g.fillStyle = "rgba(148,163,184,.28)";
-    g.fill();
+    g.moveTo(w / 2 - 42, 151);
+    g.lineTo(w / 2 + 42, 151);
+    g.stroke();
     return;
   }
 
   const color = cfg.color;
-  g.globalAlpha = working ? 1 : waiting ? 0.95 : 0.58;
 
-  // barra superior
+  // barra superior (agente trabajando)
   g.fillStyle = "rgba(255,255,255,.055)";
   g.fillRect(0, 0, w, 26);
   ["#f87171", "#fbbf24", "#34d399"].forEach((c, i) => {
@@ -1228,7 +1274,7 @@ export function drawMonitorScreen(g, w, h, cfg, session, tMs) {
   g.textAlign = "left";
   g.textBaseline = "middle";
   const titles = {
-    dashboard: "Sprint · VerifyCode",
+    dashboard: `Sprint · ${shortProject}`,
     blueprint: "arquitectura.flow",
     table: "reportes · SQL",
     code: "Reportes.php",
@@ -1237,17 +1283,16 @@ export function drawMonitorScreen(g, w, h, cfg, session, tMs) {
     checklist: "QA · qa-module",
     chart: "SEO · rendimiento",
   };
-  g.fillText(titles[cfg.screen] || "VerifyCode", 52, 13);
+  g.fillText(titles[cfg.screen] || shortProject, 52, 13);
 
   // pill de estado
-  const pillText = working ? "● EN VIVO" : waiting ? "⏸ APROBACIÓN" : "✓ LISTO";
-  const pillColor = working ? "#34d399" : waiting ? "#fbbf24" : "#86efac";
+  const pillText = "● EN VIVO";
   g.font = "700 9px ui-sans-serif, system-ui, sans-serif";
   const pw = g.measureText(pillText).width + 14;
   rr(g, w - pw - 10, 6, pw, 15, 7);
-  g.fillStyle = working ? "rgba(52,211,153,.16)" : waiting ? "rgba(251,191,36,.18)" : "rgba(134,239,172,.12)";
+  g.fillStyle = "rgba(52,211,153,.16)";
   g.fill();
-  g.fillStyle = pillColor;
+  g.fillStyle = "#34d399";
   g.textAlign = "center";
   g.fillText(pillText, w - pw / 2 - 10, 14);
 
@@ -1461,7 +1506,7 @@ export function drawMonitorScreen(g, w, h, cfg, session, tMs) {
       g.fill();
       g.fillStyle = "rgba(203,213,225,.8)";
       g.font = "600 8.5px ui-sans-serif, system-ui, sans-serif";
-      g.fillText("verifycode.app/reportes", 78, 46);
+      g.fillText("stcentauro.app/reportes", 78, 46);
       // hero
       const hg = g.createLinearGradient(26, 66, 146, 126);
       hg.addColorStop(0, color);
@@ -1474,7 +1519,7 @@ export function drawMonitorScreen(g, w, h, cfg, session, tMs) {
       g.fillText("Reportes", 38, 86);
       g.fillStyle = "rgba(255,255,255,.75)";
       g.font = "600 8px ui-sans-serif, system-ui, sans-serif";
-      g.fillText("Resumen operativo · VerifyCode", 38, 100);
+      g.fillText(`Resumen operativo · ${shortProject}`, 38, 100);
       rr(g, 38, 108, 48, 12, 6);
       g.fillStyle = "rgba(255,255,255,.92)";
       g.fill();

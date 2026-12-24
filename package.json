@@ -1,7 +1,7 @@
 {
   "name": "opencode-agent-office",
-  "version": "0.7.0",
-  "description": "Plugin de OpenCode V2 + servidor y oficina 2D/3D (Agent Office) con oficinas de vidrio, sala de conferencias, reuniones que proponen mejoras, reunión por voz con voces neuronales venezolanas/latinoamericanas coherentes con el género de cada agente y ejecución real de propuestas.",
+  "version": "0.8.0",
+  "description": "Plugin de OpenCode V2 + servidor y oficina 2D/3D (Oficina Agentes STC) con interfaz Metronic, oficinas de vidrio, sala de conferencias, reuniones que proponen mejoras, reunión por voz con voces neuronales venezolanas/latinoamericanas coherentes con el género de cada agente y ejecución real de propuestas.",
   "type": "module",
   "exports": {
     ".": "./index.ts"
