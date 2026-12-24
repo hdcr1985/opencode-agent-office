@@ -68,6 +68,41 @@ function cleanForSpeech(value) {
     .trim();
 }
 
+const MALE_VOICE_NAMES = new Set(
+  (
+    "pablo jorge gonzalo alonso sebastian alvaro raul diego carlos andres manuel emilio victor mateo tomas marcelo lorenzo luis " +
+    "alex javier roberto mario rodrigo federico juan david mark george james daniel ryan christopher eric roger andrew brian"
+  ).split(" "),
+);
+const FEMALE_VOICE_NAMES = new Set(
+  (
+    "helena laura paola dalia salome paloma elvira ximena elena sofia catalina maria belkys ramona andrea karla yolanda " +
+    "margarita camila karina tania lorena valentina teresa marta sabina zira aria jenny michelle ana lucia linda sonia clara emma"
+  ).split(" "),
+);
+
+function normalizeWords(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+}
+
+/** Deduce el género de una voz del navegador por su nombre (Pablo, Paola, Helena...). */
+function detectVoiceGender(name) {
+  let male = false;
+  let female = false;
+  for (const word of normalizeWords(name)) {
+    if (MALE_VOICE_NAMES.has(word)) male = true;
+    if (FEMALE_VOICE_NAMES.has(word)) female = true;
+  }
+  if (male && !female) return "male";
+  if (female && !male) return "female";
+  return null;
+}
+
 function hashForAgent(agent) {
   let hash = 0;
   for (const char of String(agent || "")) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
@@ -204,13 +239,41 @@ export function initVoicePanel({ agents = [] } = {}) {
       .filter((entry) => entry.score < 99)
       .sort((a, b) => a.score - b.score || String(a.voice.name).localeCompare(String(b.voice.name)));
     if (!ranked.length) return null;
-    const bestScore = ranked[0].score;
-    // si hay varias voces del mismo nivel (p. ej. varias es-ES), cada agente usa una distinta
-    const pool = bestScore <= 1 ? ranked.filter((entry) => entry.score === bestScore) : ranked.slice(0, 3);
-    return (pool[hashForAgent(agent) % pool.length] || ranked[0]).voice;
+    // respeta el género del agente: un agente hombre nunca usa una voz femenina (y viceversa)
+    const desiredGender = byId.get(agent)?.gender || null;
+    let pool = ranked;
+    if (desiredGender) {
+      const matching = ranked.filter((entry) => detectVoiceGender(entry.voice.name) === desiredGender);
+      if (matching.length) pool = matching;
+    }
+    const bestScore = pool[0].score;
+    // si hay varias voces del mismo nivel (p. ej. Helena y Laura), cada agente usa una distinta
+    const tier = bestScore <= 1 ? pool.filter((entry) => entry.score === bestScore) : pool.slice(0, 3);
+    return (tier[hashForAgent(agent) % tier.length] || pool[0]).voice;
+  }
+
+  let pendingSpeech = null;
+  let currentAudio = null;
+
+  function stopAudioElement() {
+    if (!currentAudio) return;
+    const audio = currentAudio;
+    currentAudio = null;
+    try {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load?.();
+    } catch {
+      /* ignore */
+    }
   }
 
   function cancelSpeech() {
+    if (pendingSpeech) {
+      clearTimeout(pendingSpeech.timer);
+      pendingSpeech = null;
+    }
+    stopAudioElement();
     if (!("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -219,13 +282,17 @@ export function initVoicePanel({ agents = [] } = {}) {
     }
   }
 
-  function speak(text, agent) {
+  function speakWithBrowser(text, agent) {
     if (!ttsEnabled) return;
     if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
     const clean = cleanForSpeech(text);
     if (!clean) return;
     const synth = window.speechSynthesis;
-    cancelSpeech();
+    try {
+      synth.cancel();
+    } catch {
+      /* ignore */
+    }
     const utterance = new SpeechSynthesisUtterance(clean);
     const voice = pickSpanishVoice(agent);
     if (voice) {
@@ -241,6 +308,66 @@ export function initVoicePanel({ agents = [] } = {}) {
     } catch {
       /* ignore */
     }
+  }
+
+  function playAudioReply(url, fallbackText, agent) {
+    stopAudioElement();
+    let started = false;
+    let audio;
+    try {
+      audio = new Audio(url);
+    } catch {
+      speakWithBrowser(fallbackText, agent);
+      return;
+    }
+    currentAudio = audio;
+    const fallback = () => {
+      if (currentAudio === audio) currentAudio = null;
+      if (!started) {
+        started = true;
+        speakWithBrowser(fallbackText, agent);
+      }
+    };
+    audio.addEventListener("playing", () => {
+      started = true;
+    });
+    audio.addEventListener("ended", () => {
+      if (currentAudio === audio) currentAudio = null;
+    });
+    audio.addEventListener("error", fallback, { once: true });
+    const promise = audio.play();
+    if (promise && typeof promise.catch === "function") promise.catch(fallback);
+  }
+
+  function queueReplySpeech(ev) {
+    if (!ttsEnabled) return;
+    const text = String(ev.text || "");
+    const agent = ev.agent || "orchestrator";
+    cancelSpeech();
+    const entry = { replyT: ev.t, agent, text, timer: null, settled: false };
+    pendingSpeech = entry;
+    // si el audio neuronal no llega a tiempo (o falla), se usa la voz del navegador
+    entry.timer = setTimeout(() => {
+      if (pendingSpeech !== entry || entry.settled) return;
+      entry.settled = true;
+      pendingSpeech = null;
+      speakWithBrowser(text, agent);
+    }, 3200);
+  }
+
+  function handleReplyAudio(ev) {
+    if (!ttsEnabled) return;
+    const entry = pendingSpeech;
+    if (!entry || entry.settled) return;
+    if (ev.replyT !== undefined && ev.replyT !== entry.replyT) return;
+    entry.settled = true;
+    clearTimeout(entry.timer);
+    pendingSpeech = null;
+    if (!ev.ok || !ev.url) {
+      speakWithBrowser(entry.text, entry.agent);
+      return;
+    }
+    playAudioReply(ev.url, entry.text, entry.agent);
   }
 
   /* ---------- Micrófono (dictado del navegador) ---------- */
@@ -380,7 +507,7 @@ export function initVoicePanel({ agents = [] } = {}) {
       const response = await fetch("/voice/message", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId: currentProjectId, text: message, agent: selectedAgent }),
+        body: JSON.stringify({ projectId: currentProjectId, text: message, agent: selectedAgent, tts: ttsEnabled }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -647,7 +774,9 @@ export function initVoicePanel({ agents = [] } = {}) {
         setLocal("", "");
       } else if (ev.phase === "reply") {
         setLocal("", "");
-        if (ttsEnabled) speak(ev.text, ev.agent);
+        queueReplySpeech(ev);
+      } else if (ev.phase === "audio") {
+        handleReplyAudio(ev);
       } else if (ev.phase === "error") {
         setLocal(`No pudo responder: ${ev.error || "error desconocido"}`, "error");
       } else if (ev.phase === "cancelled") {

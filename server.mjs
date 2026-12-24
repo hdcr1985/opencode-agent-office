@@ -3,7 +3,8 @@
  * Agent Office · servidor local multi-proyecto
  * Recibe eventos de los plugins de OpenCode (.opencode/plugins/agent-office) de
  * uno o varios proyectos, separa el estado por proyecto y lo retransmite por
- * SSE a las oficinas 2D y 3D. Solo depende de Node.js.
+ * SSE a las oficinas 2D y 3D. Usa Node.js y @andresaya/edge-tts (opcional para la voz
+ * neuronal; si falta o falla, el cliente usa la voz del navegador).
  *
  * Uso: node tools/agent-office/server.mjs
  * URLs: http://127.0.0.1:4599/ (2D) · http://127.0.0.1:4599/3d (3D)
@@ -15,6 +16,8 @@ import path from "node:path"
 import { execSync, execFileSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import { randomUUID } from "node:crypto"
+import { AGENT_GENDERS } from "./public/agents-data.js"
 import {
   OFFICE_THEMES,
   OFFICE_PLANTS,
@@ -66,6 +69,39 @@ const VOICE_BUBBLE_CHARS = 160
 const VOICE_TRANSCRIPT_MAX = 120
 const VOICE_BUBBLE_MS = 15_000
 const VOICE_MEETING_IDLE_MS = 4 * 60_000
+
+// Voz neuronal (Microsoft Edge Read Aloud): voces es-VE y latinoamericanas por agente.
+// Se puede desactivar con AGENT_OFFICE_TTS=0 y el cliente vuelve a la voz del navegador.
+const VOICE_TTS_TIMEOUT_MS = Number(process.env.AGENT_OFFICE_TTS_TIMEOUT_MS) || 12_000
+const VOICE_TTS_CACHE_TTL_MS = 10 * 60_000
+const VOICE_TTS_CACHE_MAX = 60
+// Catálogo de voces neuronales con su género; neuralVoiceForAgent nunca asigna
+// una voz de mujer a un agente hombre (ni al revés).
+const VOICE_NEURAL_CATALOG = {
+  "es-VE-SebastianNeural": { gender: "male", label: "Sebastián (Venezuela)" },
+  "es-VE-PaolaNeural": { gender: "female", label: "Paola (Venezuela)" },
+  "es-MX-JorgeNeural": { gender: "male", label: "Jorge (México)" },
+  "es-MX-DaliaNeural": { gender: "female", label: "Dalia (México)" },
+  "es-CO-GonzaloNeural": { gender: "male", label: "Gonzalo (Colombia)" },
+  "es-CO-SalomeNeural": { gender: "female", label: "Salomé (Colombia)" },
+  "es-US-AlonsoNeural": { gender: "male", label: "Alonso (Latinoamérica)" },
+  "es-US-PalomaNeural": { gender: "female", label: "Paloma (Latinoamérica)" },
+}
+const VOICE_NEURAL_BY_AGENT = {
+  orchestrator: "es-VE-SebastianNeural",
+  "module-architect": "es-VE-PaolaNeural",
+  "database-specialist": "es-MX-JorgeNeural",
+  "backend-specialist": "es-CO-GonzaloNeural",
+  "frontend-specialist": "es-MX-DaliaNeural",
+  "security-specialist": "es-US-AlonsoNeural",
+  "qa-specialist": "es-CO-SalomeNeural",
+  "seo-specialist": "es-US-PalomaNeural",
+}
+const VOICE_NEURAL_DEFAULT_BY_GENDER = {
+  male: "es-VE-SebastianNeural",
+  female: "es-VE-PaolaNeural",
+}
+
 // Palabras clave para elegir automáticamente qué agente responde (modo "auto").
 // "names" son nombres/roles explícitos (pesan más); "topics" son temas que dominan.
 const VOICE_ROUTING = {
@@ -2562,6 +2598,13 @@ function formatVoiceHistory(transcript, skipId) {
 function buildVoicePrompt(project, agent, userText, { fresh = false, history = [] } = {}) {
   const label = AGENT_LABELS[agent] || agent
   const role = AGENT_ROLES[agent] || agentShortName(agent) || "agente"
+  const gender = AGENT_GENDERS[agent] || null
+  const concordance =
+    gender === "female"
+      ? "femenina (por ejemplo: «lista», «encargada»)"
+      : gender === "male"
+        ? "masculina (por ejemplo: «listo», «encargado»)"
+        : ""
   const lines = []
   if (fresh) {
     lines.push(
@@ -2585,10 +2628,110 @@ function buildVoicePrompt(project, agent, userText, { fresh = false, history = [
     `Mensaje del dueño (por voz): ${userText}`,
     ``,
     `Responde directamente como ${label}, en español de Venezuela, cercano y natural (puedes usar "epale", "chévere", "fino", "pana", "a cuadrar" con moderación).`,
+    ...(concordance ? [`Si hablas de ti con adjetivos o roles, usa concordancia ${concordance}.`] : []),
     `La respuesta se escuchará en voz alta: máximo 3 frases o 70 palabras, sin markdown, listas, código ni emojis.`,
     `Si necesitas revisar algo del proyecto, usa tus herramientas primero y luego contesta. No hagas commit ni push, no toques secretos y no cambies archivos que el dueño no te haya pedido.`,
   )
   return lines.join("\n")
+}
+
+let edgeTtsModulePromise = null
+const voiceAudioCache = new Map()
+
+function loadEdgeTts() {
+  if (!edgeTtsModulePromise) {
+    edgeTtsModulePromise = import("@andresaya/edge-tts").catch(() => null)
+  }
+  return edgeTtsModulePromise
+}
+
+function voiceSpeechText(value) {
+  return String(value || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_`#>|]+/g, " ")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function neuralVoiceForAgent(agent) {
+  const gender = AGENT_GENDERS[agent] || null
+  const mapped = VOICE_NEURAL_BY_AGENT[agent]
+  const mappedGender = mapped ? VOICE_NEURAL_CATALOG[mapped]?.gender : null
+  if (mapped && (!gender || mappedGender === gender)) return mapped
+  // si el mapa no coincide con el género del agente, usar la voz es-VE de su género
+  if (gender && VOICE_NEURAL_DEFAULT_BY_GENDER[gender]) return VOICE_NEURAL_DEFAULT_BY_GENDER[gender]
+  return VOICE_NEURAL_DEFAULT_BY_GENDER.male
+}
+
+function pruneVoiceAudioCache() {
+  const t = now()
+  for (const [token, entry] of voiceAudioCache) {
+    if (t - entry.createdAt > VOICE_TTS_CACHE_TTL_MS) voiceAudioCache.delete(token)
+  }
+  while (voiceAudioCache.size > VOICE_TTS_CACHE_MAX) {
+    const oldest = voiceAudioCache.keys().next().value
+    if (oldest === undefined) break
+    voiceAudioCache.delete(oldest)
+  }
+}
+
+async function synthesizeVoiceAudio(agent, textValue) {
+  const speech = voiceSpeechText(textValue)
+  if (!speech) throw new Error("Texto vacío para la voz")
+  const mod = await loadEdgeTts()
+  if (!mod?.EdgeTTS) throw new Error("Voz neuronal no instalada (npm install)")
+  const voice = neuralVoiceForAgent(agent)
+  // EdgeTTS escapa el XML/SSML internamente; el timeout cubre la síntesis
+  const tts = new mod.EdgeTTS({ timeout: VOICE_TTS_TIMEOUT_MS })
+  const result = await tts.generate(speech, voice)
+  const buffer = Buffer.from(result?.audio || [])
+  if (!buffer.length) throw new Error("La voz neuronal devolvió audio vacío")
+  return { buffer, voice, mime: "audio/mpeg" }
+}
+
+/** Genera el audio neuronal de una respuesta y lo anuncia por SSE para que el cliente lo reproduzca. */
+async function attachVoiceAudio(project, agent, reply, replyT) {
+  const fail = (error) => {
+    broadcast({
+      kind: "voice",
+      phase: "audio",
+      projectId: project.id,
+      project: project.project,
+      agent,
+      replyT,
+      ok: false,
+      error: error?.message || "Voz neuronal no disponible",
+      t: now(),
+    })
+  }
+  if (process.env.AGENT_OFFICE_TTS === "0") {
+    fail("Voz neuronal desactivada")
+    return
+  }
+  try {
+    const { buffer, voice, mime } = await synthesizeVoiceAudio(agent, reply)
+    pruneVoiceAudioCache()
+    const token = randomUUID()
+    voiceAudioCache.set(token, { buffer, mime, createdAt: now(), projectId: project.id })
+    pruneVoiceAudioCache()
+    broadcast({
+      kind: "voice",
+      phase: "audio",
+      projectId: project.id,
+      project: project.project,
+      agent,
+      replyT,
+      ok: true,
+      token,
+      url: `/voice/audio/${token}`,
+      voice,
+      mime,
+      t: now(),
+    })
+  } catch (error) {
+    fail(error)
+  }
 }
 
 function pickVoiceAgent(project, rawText) {
@@ -2770,6 +2913,8 @@ async function runVoiceTurn(project, voice, pending) {
     pushFeed(project, agent, `“${reply}”`, "voice", null)
     project.updatedAt = t
     broadcast({ kind: "voice", phase: "reply", projectId: project.id, project: project.project, agent, text: reply, sessionID, t })
+    // el audio neuronal solo se pide/genera si el cliente quiere escuchar respuestas (tts)
+    if (clients.size > 0 && pending.audio !== false) void attachVoiceAudio(project, agent, reply, t)
   } else {
     errorMessage = errorMessage || "No pudo responder."
     // si la sesión falló, el próximo intento arranca una conversación nueva con ese agente
@@ -2782,7 +2927,7 @@ async function runVoiceTurn(project, voice, pending) {
   scheduleAutoExecution(project)
 }
 
-function startVoiceMessage(project, rawText, requestedAgent) {
+function startVoiceMessage(project, rawText, requestedAgent, { tts = true } = {}) {
   const userText = typeof rawText === "string" ? rawText.replace(/\s+/g, " ").trim().slice(0, VOICE_MAX_INPUT) : ""
   if (!userText) return { ok: false, status: 400, error: "Escribe o dicta un mensaje para el equipo" }
   if (!project.directory) return { ok: false, status: 400, error: "El proyecto no tiene directorio asociado" }
@@ -2805,7 +2950,7 @@ function startVoiceMessage(project, rawText, requestedAgent) {
   const entryId = voice.seq
   voice.transcript.push({ id: entryId, role: "user", text: userText, t })
   if (voice.transcript.length > VOICE_TRANSCRIPT_MAX) voice.transcript.splice(0, voice.transcript.length - VOICE_TRANSCRIPT_MAX)
-  const pending = { agent, text: userText, startedAt: t, sessionID: null, entryId }
+  const pending = { agent, text: userText, startedAt: t, sessionID: null, entryId, audio: tts !== false }
   voice.pending = pending
   project.updatedAt = t
   broadcast({ kind: "voice", phase: "thinking", projectId: project.id, project: project.project, agent, text: userText, t })
@@ -3072,7 +3217,7 @@ const server = http.createServer(async (req, res) => {
       const id = normalizeProjectId(body.projectId, "")
       const project = projects.get(id)
       if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
-      const result = startVoiceMessage(project, body.text, body.agent)
+      const result = startVoiceMessage(project, body.text, body.agent, { tts: body.tts !== false })
       if (!result.ok) return sendJson(res, result.status || 400, { ok: false, error: result.error })
       return sendJson(res, 202, { ok: true, agent: result.agent })
     }
@@ -3115,6 +3260,24 @@ const server = http.createServer(async (req, res) => {
       if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
       const ended = endVoiceMeeting(project, { reason: "user" })
       return sendJson(res, 200, { ok: true, ended })
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/voice/audio/")) {
+      const token = pathname.slice("/voice/audio/".length)
+      const entry = voiceAudioCache.get(token)
+      if (!entry || now() - entry.createdAt > VOICE_TTS_CACHE_TTL_MS) {
+        if (entry) voiceAudioCache.delete(token)
+        res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+        res.end("Audio no encontrado")
+        return
+      }
+      res.writeHead(200, {
+        "content-type": entry.mime,
+        "content-length": entry.buffer.length,
+        "cache-control": "private, max-age=600",
+      })
+      res.end(entry.buffer)
+      return
     }
 
     if (req.method === "POST" && pathname === "/chatter") {

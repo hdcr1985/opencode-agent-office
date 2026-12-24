@@ -8,7 +8,7 @@ import { buildWorld } from "./world.js";
 import { createAgentRig, setDeskToy } from "./avatars.js";
 import { createSimulation } from "./sim.js";
 import { drawMonitorScreen } from "./textures.js";
-import { getAgentProfile } from "../agents-data.js";
+import { getAgentProfile, getAgentGender } from "../agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_THEMES, OFFICE_PLANTS, OFFICE_ARTS, OFFICE_TOYS } from "../office-style.mjs";
 import { initVoicePanel, buildVoiceConferenceMeeting } from "../voice-client.mjs";
 
@@ -61,7 +61,13 @@ const autonomyToggle = document.getElementById("autonomyToggle");
 const voiceJumpBtn = document.getElementById("voiceJumpBtn");
 
 const voiceUI = initVoicePanel({
-  agents: AGENT_ORDER.map((id) => ({ id, label: AGENTS[id].label, role: AGENTS[id].role, color: AGENTS[id].color })),
+  agents: AGENT_ORDER.map((id) => ({
+    id,
+    label: AGENTS[id].label,
+    role: AGENTS[id].role,
+    color: AGENTS[id].color,
+    gender: getAgentGender(id),
+  })),
 });
 if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
 

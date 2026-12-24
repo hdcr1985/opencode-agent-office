@@ -1,5 +1,23 @@
 /* Fichas de agentes compartidas por las vistas 2D y 3D */
 
+/* Género de cada agente (según su avatar) para asignar voces masculinas/femeninas
+ * coherentes en la voz neuronal del servidor y en la voz del navegador.
+ * Si cambias el género de un agente, cámbialo aquí y se respeta en ambos lados. */
+export const AGENT_GENDERS = {
+  orchestrator: "male",
+  "module-architect": "female",
+  "database-specialist": "male",
+  "backend-specialist": "male",
+  "frontend-specialist": "female",
+  "security-specialist": "male",
+  "qa-specialist": "female",
+  "seo-specialist": "female",
+};
+
+export function getAgentGender(id) {
+  return AGENT_GENDERS[id] || null;
+}
+
 export const AGENT_PROFILES = {
   orchestrator: {
     icon: "🧭",

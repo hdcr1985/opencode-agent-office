@@ -13,9 +13,10 @@ Este repositorio es el paquete completo de Agent Office:
 
 - **Plugin** (`index.ts` + `install.mjs`) para instalar en cada proyecto de
   OpenCode. Es lo único que se copia a los proyectos.
-- **Servidor local** (`server.mjs`, solo Node.js) que recibe los eventos del
-  plugin, mantiene el estado por proyecto, sirve las vistas 2D/3D, genera las
-  charlas y reuniones, personaliza oficinas y ejecuta las propuestas.
+- **Servidor local** (`server.mjs`, Node.js + `@andresaya/edge-tts` para la voz neuronal)
+  que recibe los eventos del plugin, mantiene el estado por proyecto, sirve las
+  vistas 2D/3D, genera las charlas y reuniones, personaliza oficinas, sintetiza
+  las voces de la reunión por voz y ejecuta las propuestas.
 - **Oficina 2D** (`public/`) y **oficina 3D** (`public3d/`, Three.js servido
   localmente) con mapa ampliado, una oficina de vidrio personalizable por
   agente, sala de conferencias, rincones de descanso, panel de propuestas con
@@ -25,9 +26,13 @@ Este repositorio es el paquete completo de Agent Office:
 
 ## Inicio rápido
 
-Requisitos: Node.js 18+ y OpenCode V2 en el proyecto.
+Requisitos: Node.js 18+, OpenCode V2 en el proyecto y conexión a internet para
+la voz neuronal (si no hay internet, la voz del navegador actúa de respaldo).
 
 ```powershell
+# 0) Dependencias del servidor (incluye @andresaya/edge-tts para la voz neuronal)
+npm install
+
 # 1) Levantar la oficina (desde este repositorio)
 node server.mjs
 
@@ -241,9 +246,24 @@ los agentes:
 - **La respuesta se ve y se escucha**: aparece en la conversación del panel, en
   el feed (🎙), en la pantalla de la sala y como burbuja en el asiento del
   agente; el resto del equipo queda marcado «En reunión» en la lista. Si
-  **🔊 Leer respuestas** está activo, se lee en voz alta con la síntesis de voz
-  del navegador (`speechSynthesis`, voz española local; prefiere `es-VE`, luego
-  `es-419` y `es-ES`). Puedes desactivarlo cuando quieras.
+  **🔊 Leer respuestas** está activo, el servidor sintetiza la respuesta con
+  **voz neuronal** (`@andresaya/edge-tts`, servicio Edge Read Aloud de Microsoft) y el
+  navegador reproduce el audio MP3; si la voz neuronal falla o tarda más de
+  ~3 s, se usa automáticamente la voz del navegador (`speechSynthesis`).
+- **Voces naturales y coherentes con el género**: cada agente tiene su voz y
+  **nunca se le asigna una voz de mujer a un agente hombre ni al revés**
+  (tampoco en el respaldo del navegador). `orchestrator` (hombre) usa
+  `es-VE-SebastianNeural` y `module-architect` (mujer) `es-VE-PaolaNeural`, las
+  dos voces venezolanas; el resto usa voces latinoamericanas neuronales
+  (`es-MX-JorgeNeural`, `es-CO-GonzaloNeural`, `es-MX-DaliaNeural`,
+  `es-US-AlonsoNeural`, `es-CO-SalomeNeural`, `es-US-PalomaNeural`). El género
+  de cada agente está en `AGENT_GENDERS` (`public/agents-data.js`) y el mapa de
+  voces neuronales en `VOICE_NEURAL_CATALOG` / `VOICE_NEURAL_BY_AGENT`
+  (`server.mjs`); el servidor valida que la voz coincida con el género y, si no,
+  usa la voz `es-VE` de ese género. El prompt de voz también pide concordancia
+  de género al hablar de sí mismos. Puedes desactivar **🔊 Leer respuestas**
+  cuando quieras (entonces no se sintetiza audio ni se envía el texto al
+  servicio de voz).
 - **Conversación con memoria y controles**: mientras hablas con el mismo agente
   se reutiliza su sesión de OpenCode (más rápido y con contexto). Si cambia el
   agente que responde, se abre una sesión nueva para ese agente con la
@@ -261,7 +281,10 @@ los agentes:
 - **Voz nativa experimental de OpenCode**: OpenCode expone
   `/api/experimental/voice/models`, pero en este entorno los modelos de voz
   disponibles están `available: false` (no hay credenciales de proveedor de voz
-  configuradas), por eso la oficina usa dictado + voz del navegador.
+  configuradas), por eso la oficina usa dictado + síntesis neuronal con
+  `@andresaya/edge-tts` y respaldo de voz del navegador. Si no quieres usar el servicio
+  online de voz, arranca el servidor con `AGENT_OFFICE_TTS=0` (o desmarca
+  **🔊 Leer respuestas**).
 
 ### Personalización de las oficinas
 
@@ -350,6 +373,8 @@ proyecto como ubicación).
 | `AGENT_OFFICE_HOST` | `127.0.0.1` | Interfaz de escucha (no exponer a redes públicas). |
 | `AGENT_OFFICE_URL` | `http://127.0.0.1:4599` | URL que usa el plugin para enviar eventos. |
 | `AGENT_OFFICE_SPEECH` | `1` | Con `0` el plugin no envía textos de diálogo (solo herramientas y estados). |
+| `AGENT_OFFICE_TTS` | `1` | Con `0` desactiva la voz neuronal (no se envía texto a Edge TTS) y la reunión por voz usa solo la voz del navegador. |
+| `AGENT_OFFICE_TTS_TIMEOUT_MS` | `12000` | Tiempo máximo de la síntesis neuronal antes de caer a la voz del navegador. |
 
 ## API del servidor
 
@@ -369,10 +394,14 @@ proyecto como ubicación).
   reunión de equipo normal en curso).
 - `POST /voice/meeting/end` — `{ projectId }` termina la reunión por voz y
   devuelve a los agentes a sus escritorios (conserva la conversación).
-- `POST /voice/message` — `{ projectId, text, agent? }` envía un mensaje de la
-  reunión por voz al agente real de OpenCode (`agent: "auto"` o vacío elige al
-  agente más afín; 202 inmediato; la respuesta llega por SSE como evento
-  `voice` fases `thinking`/`reply`/`error` y al snapshot `voice`).
+- `POST /voice/message` — `{ projectId, text, agent?, tts? }` envía un mensaje
+  de la reunión por voz al agente real de OpenCode (`agent: "auto"` o vacío
+  elige al agente más afín; `tts: false` evita sintetizar audio neuronal; 202
+  inmediato; la respuesta llega por SSE como evento `voice` fases
+  `thinking`/`reply`/`error` y, si hay voz neuronal, `audio` con `url`, `voice`
+  y `replyT`, además del snapshot `voice`).
+- `GET /voice/audio/<token>` — audio MP3 neuronal de una respuesta reciente
+  (caché en memoria de 10 minutos, máx. 60 audios).
 - `POST /voice/cancel` — `{ projectId }` interrumpe la respuesta por voz en
   curso.
 - `POST /voice/reset` — `{ projectId }` borra la conversación por voz, termina
@@ -408,9 +437,14 @@ de OpenCode en el proyecto, que puede usar sus herramientas (lectura y, si se
 lo pides, cambios) con permisos `allow`; solo ocurre cuando pulsas **🎙 Hablar**
 o **Enviar**. Convocar la reunión por voz solo mueve a los agentes a la sala en
 la vista 2D/3D. El dictado del navegador (Chrome/Edge) puede usar el servicio
-en línea del navegador para transcribir el audio; la síntesis de voz de las
-respuestas es local del navegador. El historial de la conversación por voz y la
-reunión por voz viven en memoria del servidor y no se escriben en disco.
+en línea del navegador para transcribir el audio. Si **🔊 Leer respuestas** está
+activo (o `tts` no es `false`), el texto de la respuesta del agente se envía al
+servicio **Edge Read Aloud de Microsoft** (`@andresaya/edge-tts`) para generar el audio
+neuronal; el audio queda en memoria del servidor unos 10 minutos y no se
+escribe en disco. Si desactivas **🔊 Leer respuestas**, usas
+`AGENT_OFFICE_TTS=0` o la síntesis falla, no se envía texto a ese servicio y se
+usa la voz local del navegador. El historial de la conversación por voz, la
+reunión por voz y los audios temporales viven en memoria del servidor.
 
 La **ejecución de propuestas** crea una sesión real de OpenCode en el
 directorio del proyecto con permisos `allow` y le pide al agente implementar la
@@ -472,6 +506,18 @@ por git.
   (el dictado necesita permiso de micrófono y conexión a internet). Si el
   navegador no lo soporta, escribe el mensaje en el campo del panel; la
   respuesta del agente y su lectura en voz alta funcionan igual.
+- **La voz suena robótica o con acento de España**: la voz natural usa
+  `@andresaya/edge-tts` (necesita `npm install` y conexión a internet) y se sintetiza en
+  el servidor; reinícialo tras actualizar. Si no hay internet o el servicio de
+  Microsoft falla, a los ~3 s se usa la voz local del navegador (en Chrome de
+  este equipo suele ser `es-ES`; en Edge hay voces naturales `es-VE`). También
+  puedes probar en Edge, que expone las voces neuronales `es-VE` como respaldo.
+- **Un agente hombre suena con voz de mujer (o al revés)**: revisa
+  `AGENT_GENDERS` en `public/agents-data.js` y que `VOICE_NEURAL_BY_AGENT` /
+  `VOICE_NEURAL_CATALOG` en `server.mjs` coincidan; el servidor corrige
+  automáticamente una voz que no corresponda al género del agente usando la voz
+  `es-VE` de su género. En la voz del navegador se filtra por nombre
+  (Pablo/Sebastián/Alonso para hombres; Helena/Laura/Paola/Dalia para mujeres).
 - **La reunión por voz no responde**: revisa que OpenCode esté corriendo
   (`opencode service status`) y que el proyecto tenga `directory` asociado; el
   error aparece en el panel y en el feed. En condiciones normales la respuesta

@@ -14,10 +14,13 @@ registra arquitectura, decisiones, estado e historial.
 - **Nombre**: OpenCode Agent Office (`opencode-agent-office`).
 - **Repositorio**: <https://github.com/hdcr1985/opencode-agent-office> (rama `main`).
 - **Ruta local**: `C:\xampp\htdocs\opencode-agent-office`.
-- **Versión actual**: `0.6.0`.
+- **Versión actual**: `0.7.0`.
 - **Stack**:
   - Plugin OpenCode V2 en TypeScript (`index.ts`, dependencia `@opencode/plugin ^2.5.1`).
-  - Servidor local en Node.js ESM sin dependencias externas (`server.mjs`, Node 18+).
+  - Servidor local en Node.js ESM (`server.mjs`, Node 18+). Dependencias:
+    `@opencode/plugin` (plugin) y `@andresaya/edge-tts` (voz neuronal; importada de forma
+    dinámica, el servidor arranca igual si falta y el cliente cae a la voz del
+    navegador).
   - Oficina 2D en canvas 2D puro (`public/`, 1920 × 1200 lógicos).
   - Oficina 3D con Three.js r188 servido localmente (`public3d/`, vendor propio, sin CDN).
   - Sin build step ni framework de frontend.
@@ -50,8 +53,15 @@ registra arquitectura, decisiones, estado e historial.
   `orchestrator`, `security-specialist` y `backend-specialist` y se dejó la
   conversación reiniciada. En VerifyCode2.0 puede haber una reunión de equipo
   normal automática en curso (la dispara el navegador del usuario).
-- Último commit subido: `a692367` (v0.6.0), más el ajuste de documentación
-  posterior.
+- **Voz neuronal y género** (v0.7.0): el servidor sintetiza las respuestas con
+  `@andresaya/edge-tts` (Edge Read Aloud) a MP3 y el cliente lo reproduce; voces `es-VE`
+  (Sebastián/Paola) y latinoamericanas por agente, respetando el género de
+  `AGENT_GENDERS` (nunca voz de mujer para agente hombre ni al revés), con
+  respaldo a `speechSynthesis` del navegador también filtrado por género. El
+  audio solo se genera si el cliente envía `tts: true`; `AGENT_OFFICE_TTS=0`
+  lo desactiva.
+- Último commit subido: `a692367` y `220ca29` (v0.6.0); la v0.7.0 se sube en
+  el commit de esta versión.
 
 ## Arquitectura
 
@@ -72,6 +82,8 @@ opencode-agent-office/server.mjs
   │     · /api/session, /api/session/{id}/generate  → charlas, reuniones, estilos
   │     · /api/session + /prompt + GET /api/session/{id} + /message → ejecución real y voz
   │     · /api/session/{id}/interrupt → detener ejecución o respuesta por voz
+  ├─ @andresaya/edge-tts (Edge Read Aloud) → voz neuronal MP3 por agente (caché en memoria,
+  │     solo si el mensaje de voz pidió tts; respaldo: voz del navegador)
   └─ investigación read-only del directorio del proyecto (archivos, README,
         package.json, git, TODO/FIXME, actividad reciente)
 
@@ -93,23 +105,37 @@ public3d/  (3D)  app.js, world.js, textures.js, avatars.js, sim.js, config.js, v
   propuestas (máx. 40 por proyecto, snapshot expone 24), demo, reset, ajustes,
   charlas, reuniones, personalización de oficinas, ejecución, autonomía y
   reunión por voz (`POST /voice/message`, `/voice/cancel`, `/voice/reset`,
-  `/voice/meeting/start`, `/voice/meeting/end`). Mantiene sesiones internas de
-  IA en un workspace temporal (`os.tmpdir()/opencode-agent-office-chatter`)
-  para no crear proyectos fantasma.
+  `/voice/meeting/start`, `/voice/meeting/end`, `GET /voice/audio/<token>`).
+  Mantiene sesiones internas de IA en un workspace temporal
+  (`os.tmpdir()/opencode-agent-office-chatter`) para no crear proyectos
+  fantasma. Importa `AGENT_GENDERS` de `public/agents-data.js` y sintetiza voz
+  neuronal con `@andresaya/edge-tts` (import dinámico) usando `VOICE_NEURAL_CATALOG` /
+  `VOICE_NEURAL_BY_AGENT`; `neuralVoiceForAgent` valida que la voz coincida con
+  el género del agente (si no, usa la voz `es-VE` de su género). El audio se
+  cachea en `voiceAudioCache` (memoria, TTL 10 min, máx. 60) y solo se genera
+  si `pending.audio !== false` y hay clientes SSE conectados.
 - **`public/voice-client.mjs`**: panel de **Reunión por voz** compartido por 2D
   y 3D. Dictado con `SpeechRecognition`/`webkitSpeechRecognition` (Chrome/Edge,
-  `es-VE` → `es-419` → `es-ES`), lectura con `speechSynthesis` (voz española
-  local, preferencia `es-VE`; si hay varias voces del mismo nivel reparte entre
-  agentes y varía el tono), selector con opción **Equipo · cualquiera responde**
-  (`auto`, por defecto) y los 8 agentes, leer respuestas on/off, botones
-  Hablar/Detener/Terminar/Nueva, transcripción con scroll y envío por texto como
-  respaldo. Exporta `buildVoiceConferenceMeeting(project)` para construir la
-  reunión sintética de la sala (`kind: "voice"`) que consumen 2D/3D. Al pulsar
-  Hablar llama `POST /voice/meeting/start`; escucha SSE (`voice` fases
-  `thinking`/`reply`/`error`/`cancelled`/`meeting-started`/`meeting-ended`/
-  `reset`) y lee el snapshot `voice`; al recibir `reply` lee en voz alta si está
-  activado. El estado del dictado/TTS y el agente elegido se guardan en
-  `localStorage`.
+  `es-VE` → `es-419` → `es-ES`), selector con opción **Equipo · cualquiera
+  responde** (`auto`, por defecto) y los 8 agentes (con su género), leer
+  respuestas on/off, botones Hablar/Detener/Terminar/Nueva, transcripción con
+  scroll y envío por texto como respaldo. Reproducción: al recibir
+  `voice/reply` programa la espera de `voice/audio` (3.2 s máx.) y reproduce el
+  MP3 neuronal con `new Audio(url)`; si el audio falla/no llega usa
+  `speechSynthesis` del navegador. `pickSpanishVoice(agent)` filtra las voces
+  españolas por el género del agente (`detectVoiceGender` por nombre:
+  Pablo/Sebastián/Alonso… hombres; Helena/Laura/Paola/Dalia… mujeres) y reparte
+  entre las del mismo nivel. Exporta `buildVoiceConferenceMeeting(project)`
+  para construir la reunión sintética de la sala (`kind: "voice"`) que
+  consumen 2D/3D. Al pulsar Hablar llama `POST /voice/meeting/start`; escucha
+  SSE (`voice` fases `thinking`/`reply`/`audio`/`error`/`cancelled`/
+  `meeting-started`/`meeting-ended`/`reset`) y lee el snapshot `voice`; envía
+  `tts: ttsEnabled` en `/voice/message`. El estado del dictado/TTS y el agente
+  elegido se guardan en `localStorage`.
+- **`public/agents-data.js`**: fichas de agentes y `AGENT_GENDERS` /
+  `getAgentGender(id)` (orchestrator, database-specialist, backend-specialist
+  y security-specialist hombres; module-architect, frontend-specialist,
+  qa-specialist y seo-specialist mujeres), compartido por servidor, 2D y 3D.
 - **`public/office-style.mjs`**: catálogo compartido (servidor y ambas vistas)
   de temas (12), plantas (6), cuadros (6) y objetos (8), con
   `resolveOfficeStyle`, `officeStyleColor`, `describeOfficeStyle` y emojis.
@@ -157,9 +183,11 @@ de sesiones, reunión en curso, cola de guiones de charla (`chatterState`), cola
 de líneas de reunión, ejecución activa (`activeExecution`), timer de autonomía y
 la conversación/reunión por voz (`project.voice`: `transcript`, `sessions` por
 agente, `pending`, `meeting` con `active`/`attendees`/`startedAt`/
-`lastActivityAt`, `lastReply`). El snapshot expone `voice` con las últimas 30
-líneas, `meeting` y `lastReply`; las sesiones de OpenCode que pertenecen a
-`voice.sessions` se marcan con `session.voice = true` en el snapshot.
+`lastActivityAt`, `lastReply`) y los audios neuronales temporales
+(`voiceAudioCache`: token → buffer MP3, TTL 10 min, máx. 60). El snapshot expone
+`voice` con las últimas 30 líneas, `meeting` y `lastReply`; las sesiones de
+OpenCode que pertenecen a `voice.sessions` se marcan con `session.voice = true`
+en el snapshot.
 Al arrancar: proyectos y propuestas se hidratan; propuestas `en_curso` vuelven a
 `propuesta` con nota de interrupción; las sesiones se repueblan con los eventos
 del plugin.
@@ -277,15 +305,22 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
      se lee el último texto `assistant` de `/message` (máx. 700 caracteres).
      La respuesta se guarda en `transcript` y `lastReply`, se publica en feed
      (🎙) y burbuja (`context: "voice"`, 15 s, texto recortado a 160) y se emite
-     SSE `voice/reply` con el texto completo (el cliente lo lee en voz alta).
-     `voice/error` guarda el error, lo muestra en panel/feed y olvida la sesión
-     de ese agente para reintentar con una nueva.
+     SSE `voice/reply` con el texto completo. Si `pending.audio !== false` y hay
+     clientes, `attachVoiceAudio` sintetiza la respuesta con `@andresaya/edge-tts` a MP3
+     (voz neuronal del agente según `neuralVoiceForAgent`, respetando
+     `AGENT_GENDERS`), la guarda en `voiceAudioCache` y emite
+     `voice/audio { ok, replyT, url, voice, mime }`; el cliente reproduce el MP3
+     y, si falla o no llega en 3.2 s, cae a `speechSynthesis` filtrado por
+     género. `GET /voice/audio/<token>` sirve el MP3. `voice/error` guarda el
+     error, lo muestra en panel/feed y olvida la sesión de ese agente para
+     reintentar con una nueva.
   7. `POST /voice/cancel` interrumpe la sesión pendiente y emite
      `voice/cancelled` (la sala sigue activa). `POST /voice/reset` (**Nueva**)
      interrumpe, borra `transcript`/sesiones de voz y termina la sala, y emite
      `voice/reset`. `Limpiar` hace lo mismo.
-  8. TTS y dictado son del navegador; el servidor no sintetiza ni transcribe
-     audio. Los modelos de voz nativos de OpenCode
+  8. El dictado es del navegador y la lectura de respaldo usa `speechSynthesis`;
+     el servidor sintetiza la voz neuronal con `@andresaya/edge-tts` y no
+     transcribe audio. Los modelos de voz nativos de OpenCode
      (`/api/experimental/voice/models`) estaban todos `available: false`.
 - **Ejecución de propuestas**:
   1. `POST /proposals/execute {projectId, proposalId}` (botón **▶ Ejecutar
@@ -398,7 +433,29 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
     agentes para evitar voces duplicadas; solo se lee la respuesta del agente
     que responde en cada turno. Si hay varias voces españolas del mismo nivel
     en el navegador, se reparten entre agentes (hash del id) y se varía el tono.
-16. **Reunión por voz sentada en la sala**: se modela con un estado propio
+16. **Voz neuronal natural y coherente con el género**: se añadió
+    `@andresaya/edge-tts` (servicio Edge Read Aloud de Microsoft) para sintetizar las
+    respuestas a MP3 neuronal en el servidor; es una dependencia importada de
+    forma dinámica (si falta/no hay internet/falla, el servidor emite
+    `audio ok:false` y el cliente usa la voz del navegador). El navegador Chrome
+    de este equipo solo exponía voces locales `es-ES`; Edges sí exponía 48
+    voces españolas neuronales `Online (Natural)` incluidas `es-VE` Paola y
+    Sebastián, por eso se optó por sintetizar en el servidor y no depender de
+    que el usuario abra Edge. Voces por agente: orchestrator
+    `es-VE-SebastianNeural` (hombre), module-architect `es-VE-PaolaNeural`
+    (mujer), database `es-MX-JorgeNeural` (hombre), backend
+    `es-CO-GonzaloNeural` (hombre), frontend `es-MX-DaliaNeural` (mujer),
+    security `es-US-AlonsoNeural` (hombre), QA `es-CO-SalomeNeural` (mujer),
+    SEO `es-US-PalomaNeural` (mujer). El género vive en `AGENT_GENDERS`
+    (`public/agents-data.js`) y se pasa al panel de voz; el servidor valida
+    `VOICE_NEURAL_CATALOG` contra ese género y el cliente filtra las voces del
+    navegador por nombre (`detectVoiceGender`), de modo que un agente hombre
+    nunca recibe voz de mujer (ni al revés). El prompt de voz pide concordancia
+    de género al hablar de sí mismos. El audio solo se genera si el cliente
+    envía `tts: true` (casilla **🔊 Leer respuestas**); `AGENT_OFFICE_TTS=0`
+    desactiva la voz neuronal. Privacidad: con voz neuronal activa el texto de
+    la respuesta se envía a Microsoft Edge Read Aloud; sin TTS no se envía.
+17. **Reunión por voz sentada en la sala**: se modela con un estado propio
     (`voice.meeting`) y una reunión sintética en el cliente (`kind: "voice"`,
     construida por `buildVoiceConferenceMeeting`) en vez de reutilizar
     `project.meeting`, para no mezclar la generación de propuestas/guiones con
@@ -514,6 +571,26 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
 - README actualizado (sección de uso, API, privacidad, problemas) y versión
   `0.6.0`.
 
+### v0.7.0 — (2026-12-23, commit de esta versión) — Voces neuronales y género
+- **Voz neuronal**: dependencia `@andresaya/edge-tts` (`^1.9.2`, sin scripts de instalación); `attachVoiceAudio` /
+  `synthesizeVoiceAudio` generan MP3 con Edge Read Aloud; SSE
+  `voice/audio` con `replyT`/`url`/`voice`; `GET /voice/audio/<token>` con
+  caché en memoria (10 min, 60 audios); `tts` en `/voice/message` y casilla
+  **🔊 Leer respuestas** controlan si se sintetiza; `AGENT_OFFICE_TTS=0` y
+  `AGENT_OFFICE_TTS_TIMEOUT_MS` como variables de entorno.
+- **Voces por agente**: voces `es-VE` (Sebastián/Paola) y latinoamericanas
+  (`es-MX`, `es-CO`, `es-US`) con catálogo y validación de género en el
+  servidor; `AGENT_GENDERS`/`getAgentGender` en `public/agents-data.js`
+  (4 hombres / 4 mujeres) usado por 2D, 3D y servidor; filtro de género en las
+  voces del navegador (`detectVoiceGender`/`pickSpanishVoice`); prompt de voz
+  con concordancia de género.
+- **Cliente**: `queueReplySpeech`/`handleReplyAudio`/`playAudioReply` reproducen
+  el MP3 neuronal y caen a `speechSynthesis` si falla o no llega en 3.2 s;
+  `cancelSpeech` detiene audio, temporizador y voz del navegador.
+- README actualizado (voces, género, `npm install`, privacidad, API,
+  variables, problemas) y versión `0.7.0`; `package.json`/`package-lock.json`
+  con `@andresaya/edge-tts`.
+
 ### Documentación — memoria del proyecto
 - Se agrega `MEMORY.md` (este archivo) con arquitectura, datos, flujos,
   decisiones e historial.
@@ -569,6 +646,33 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
     **Terminar** habilitado y **📋 Reunión** deshabilitado, sin errores de
     consola. `node --check` OK en `server.mjs`, `voice-client.mjs`,
     `public/app.js`, `public3d/app.js` y `public3d/textures.js`.
+- v0.7.0:
+  - Primero se probó `msedge-tts` (MP3 en ~0.5-1.8 s con `es-VE-PaolaNeural`
+    y `es-VE-SebastianNeural`), pero su `preinstall` (`npx only-allow pnpm`)
+    falla con npm 10 (aquí npm 11 lo bloquea y avisa); se cambió a
+    `@andresaya/edge-tts` (`^1.9.2`, sin scripts de instalación, solo `ws` y
+    `commander`), que sintetizó en ~1.2 s y escapa el XML internamente.
+    `getVoices()` (de msedge-tts) confirmó los géneros del catálogo
+    (Sebastián/Jorge/Gonzalo/Alonso hombres; Paola/Dalia/Salomé/Paloma
+    mujeres). Edge headless expuso 48 voces españolas `Online (Natural)`
+    (incluidas es-VE Paola/Sebastián); Chrome headless solo 3 locales es-ES.
+  - API: `POST /voice/message` con `orchestrator` (hombre) emitió
+    `voice/audio` con `voice: "es-VE-SebastianNeural"` y
+    `GET /voice/audio/<token>` respondió 200 `audio/mpeg` (11808 bytes);
+    `qa-specialist` (mujer) emitió `voice: "es-CO-SalomeNeural"`; el agente
+    respondió con el prompt de concordancia.
+  - Revalidación con `@andresaya/edge-tts` en el servidor: `orchestrator`
+    respondió en ~4.8 s totales, `voice/audio` con
+    `voice: "es-VE-SebastianNeural"`, `GET /voice/audio/<token>` 200
+    `audio/mpeg` de 49824 bytes.
+  - CDP 2D con audio natural: `window.__playedAudio` registró la URL
+    `/voice/audio/...`, `play()` resolvió ok, el MP3 pesó 64800 bytes y
+    `speechSynthesis.speak` no se llamó; sin errores de consola.
+  - CDP 2D con `HTMLMediaElement.play` forzado a fallar (fallback): el agente
+    `orchestrator` (hombre) habló con `Microsoft Pablo - Spanish (Spain)`
+    (voz masculina local) y no con Helena/Laura; sin excepciones.
+  - `POST /voice/meeting/start` / `end` y la sala de voz siguen funcionando
+    con los cambios (probado con Pushmasters y en el flujo 2D).
 
 ## Limitaciones conocidas y próximos pasos posibles
 
@@ -579,15 +683,21 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   actualice al cerrar reuniones/ejecuciones y se use como contexto.
 - **Reunión por voz**: el dictado necesita Chrome o Edge (Web Speech API) y,
   en esos navegadores, internet; en otros navegadores solo queda el texto. La
-  voz de respuesta depende de las voces instaladas en el sistema/navegador
-  (se prefiere `es-VE`, luego `es-419`/`es-ES`; en este equipo solo había
-  `es-ES`). Es push-to-talk de un turno a la vez (no full-duplex ni wake word)
-  y responde un solo agente por mensaje (el más afín en modo `auto` o el
-  elegido); cada turno consume tokens de OpenCode y crea/reutiliza sesiones
-  reales en el proyecto; los modelos de voz nativos de OpenCode no estaban
-  disponibles en este entorno; el historial y la reunión por voz no se
-  persisten en `data/`. Los agentes ocupados (sesión `working`/`waiting`) no
-  asisten a la sala; la reunión por voz se cierra sola tras 4 min sin actividad.
+  voz natural usa `@andresaya/edge-tts` (servicio Edge Read Aloud de Microsoft, no es
+  una API oficial con SLA): necesita `npm install` e internet para la síntesis,
+  y el texto de la respuesta se envía a Microsoft si **🔊 Leer respuestas** está
+  activo; sin TTS o con `AGENT_OFFICE_TTS=0` no se envía. El respaldo del
+  navegador depende de las voces instaladas (en Chrome de este equipo solo
+  había `es-ES` locales: Pablo hombre, Helena/Laura mujeres; el filtro de
+  género evita mezclar voces, y si no existiera ninguna voz española del género
+  del agente se usa la mejor voz española disponible). Es push-to-talk de un
+  turno a la vez (no full-duplex ni wake word) y responde un solo agente por
+  mensaje (el más afín en modo `auto` o el elegido); cada turno consume tokens
+  de OpenCode y crea/reutiliza sesiones reales en el proyecto; los modelos de
+  voz nativos de OpenCode no estaban disponibles en este entorno; el historial,
+  la reunión por voz y los MP3 temporales no se persisten en `data/`. Los
+  agentes ocupados (sesión `working`/`waiting`) no asisten a la sala; la
+  reunión por voz se cierra sola tras 4 min sin actividad.
 - **Feed y sesiones en memoria**: se pierden al reiniciar el servidor.
 - **Ejecución**: requiere el servicio de OpenCode activo y consume tokens;
   permisos `allow` implican riesgo si el proyecto no tiene buenos contratos;

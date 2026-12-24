@@ -1,5 +1,5 @@
 /* Agent Office · visualizador 2D (sin dependencias externas) */
-import { getAgentProfile } from "./agents-data.js";
+import { getAgentProfile, getAgentGender } from "./agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_TOY_EMOJI } from "./office-style.mjs";
 import { initVoicePanel, buildVoiceConferenceMeeting } from "./voice-client.mjs";
 
@@ -257,7 +257,13 @@ const autonomyToggle = document.getElementById("autonomyToggle");
 const voiceJumpBtn = document.getElementById("voiceJumpBtn");
 
 const voiceUI = initVoicePanel({
-  agents: AGENT_ORDER.map((id) => ({ id, label: AGENTS[id].label, role: AGENTS[id].role, color: AGENTS[id].color })),
+  agents: AGENT_ORDER.map((id) => ({
+    id,
+    label: AGENTS[id].label,
+    role: AGENTS[id].role,
+    color: AGENTS[id].color,
+    gender: getAgentGender(id),
+  })),
 });
 if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
 
