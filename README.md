@@ -4,9 +4,10 @@ Plugin para **OpenCode V2** + **oficina virtual 2D/3D** que muestra en tiempo
 real lo que hacen los agentes de un proyecto (herramientas, delegaciones a
 subagentes, skills, permisos, diálogo y cierres de sesión), los reúne en una
 **sala de conferencias** para investigar el proyecto y proponer mejoras, deja
-que cada agente **personalice su oficina**, permite **hablar con ellos por voz**
-(micrófono + respuesta hablada) y permite **ejecutar esas mejoras** de verdad en
-el proyecto con OpenCode.
+que cada agente **personalice su oficina**, permite **reunirte con ellos por voz
+en la sala de conferencias** (micrófono + respuesta hablada de cualquiera de los
+agentes) y permite **ejecutar esas mejoras** de verdad en el proyecto con
+OpenCode.
 
 Este repositorio es el paquete completo de Agent Office:
 
@@ -199,16 +200,36 @@ Selector en el panel Actividad: `Fijas / locales (sin costo)`,
 ### Reunión por voz con los agentes
 
 En 2D y 3D hay un panel **Reunión por voz** (el botón **🎙 Voz** de la barra
-superior lleva directo a él). Sirve para hablarle al equipo con el micrófono y
-escuchar la respuesta del agente:
+superior lleva directo a él). Sirve para reunirte con el equipo en la sala de
+conferencias, hablarles por micrófono y escuchar la respuesta de cualquiera de
+los agentes:
 
-- **Elige el agente** que responde (por defecto `orchestrator`). Pulsa
-  **🎙 Hablar**, habla y vuelve a pulsar el botón si quieres cancelar antes de
-  que termine. El dictado usa la **Web Speech API** del navegador: funciona en
-  Chrome y Edge, necesita permiso de micrófono y, en esos navegadores, conexión
-  a internet (el audio lo transcribe el servicio del navegador). En otros
-  navegadores, o si prefieres no usar micrófono, escribe el mensaje en el campo
-  inferior y pulsa **Enviar**.
+- **Los agentes van a la sala de conferencias**: al pulsar **🎙 Hablar** (o al
+  enviar el primer mensaje) el servidor convoca la **reunión por voz** y todos
+  los agentes libres se levantan de sus escritorios y se sientan en la sala, en
+  2D y 3D. Mientras dura, el botón **📋 Reunión** de reuniones normales queda
+  deshabilitado y las reuniones automáticas no se disparan. La reunión termina
+  con **Terminar** (los agentes vuelven a sus escritorios y se conserva la
+  conversación), con **Nueva** (borra la conversación y termina), con
+  `Limpiar`, o sola tras **4 minutos de inactividad**. Si ya hay una reunión de
+  equipo normal en curso, la reunión por voz no la interrumpe: responde igual
+  pero sin mover a los agentes.
+- **Cualquiera de ellos puede responder**: el selector de agente trae por
+  defecto **Equipo · cualquiera responde** (modo automático). En ese modo el
+  servidor elige al agente más afín según tu mensaje: si nombras a alguien o su
+  rol («seguridad», «QA», «backend», «base de datos», «frontend»,
+  «arquitectura», «SEO», «coordinador») responde ese; si no, responde
+  `orchestrator`. También puedes elegir un agente concreto en el selector
+  (`Security Specialist`, `QA Specialist`, etc.): todos están sentados en la
+  sala y el que responde habla desde su asiento, con su burbuja, su nombre y su
+  voz (cuando el navegador tiene varias voces españolas, cada agente usa una y
+  se le da un tono ligeramente distinto).
+- **Micrófono o texto**: pulsa **🎙 Hablar**, habla y vuelve a pulsar el botón
+  si quieres cancelar antes de que termine. El dictado usa la **Web Speech
+  API** del navegador: funciona en Chrome y Edge, necesita permiso de micrófono
+  y, en esos navegadores, conexión a internet (el audio lo transcribe el
+  servicio del navegador). En otros navegadores, o si prefieres no usar
+  micrófono, escribe el mensaje en el campo inferior y pulsa **Enviar**.
 - **El agente responde de verdad**: el servidor crea (o reutiliza) una sesión
   real de OpenCode en el proyecto con el agente elegido (`Reunión por voz ·
   <proyecto>`, permisos `allow` como en la ejecución de propuestas) y le manda
@@ -218,20 +239,25 @@ escuchar la respuesta del agente:
   markdown ni emojis, y los mismos guardrails: sin commit/push ni cambios que
   no hayas pedido.
 - **La respuesta se ve y se escucha**: aparece en la conversación del panel, en
-  el feed (🎙) y como burbuja en la oficina. Si **🔊 Leer respuestas** está
-  activo, se lee en voz alta con la síntesis de voz del navegador
-  (`speechSynthesis`, voz española local; prefiere `es-VE`, luego `es-419` y
-  `es-ES`). Puedes desactivarlo cuando quieras.
-- **Conversación con memoria**: mientras hablas con el mismo agente se reutiliza
-  su sesión de OpenCode (más rápido y con contexto). Si cambias de agente, se
-  abre una sesión nueva para ese agente con la conversación previa como
-  contexto. **Nueva** borra la conversación y empieza de cero; **■ Detener**
-  interrumpe la respuesta en curso. Si OpenCode falla o tarda más de 3 minutos,
-  se muestra el error y el siguiente intento arranca una sesión nueva.
+  el feed (🎙), en la pantalla de la sala y como burbuja en el asiento del
+  agente; el resto del equipo queda marcado «En reunión» en la lista. Si
+  **🔊 Leer respuestas** está activo, se lee en voz alta con la síntesis de voz
+  del navegador (`speechSynthesis`, voz española local; prefiere `es-VE`, luego
+  `es-419` y `es-ES`). Puedes desactivarlo cuando quieras.
+- **Conversación con memoria y controles**: mientras hablas con el mismo agente
+  se reutiliza su sesión de OpenCode (más rápido y con contexto). Si cambia el
+  agente que responde, se abre una sesión nueva para ese agente con la
+  conversación previa como contexto. **■ Detener** interrumpe la respuesta en
+  curso; **Terminar** cierra la reunión por voz y devuelve a los agentes a sus
+  escritorios; **Nueva** borra la conversación y empieza de cero. Si OpenCode
+  falla o tarda más de 3 minutos, se muestra el error y el siguiente intento
+  arranca una sesión nueva.
 - **Costo y límites**: cada turno consume tokens del proveedor configurado en
-  OpenCode. La conversación vive en la memoria del servidor (no se guarda en
-  `data/`); `Limpiar` la borra y reiniciar el servidor también. Mientras hay una
-  respuesta por voz en curso, la autonomía no lanza propuestas.
+  OpenCode. La conversación y la reunión por voz viven en la memoria del
+  servidor (no se guardan en `data/`); `Limpiar` las borra y reiniciar el
+  servidor también. Mientras dura la reunión por voz (o hay una respuesta en
+  curso), la autonomía no lanza propuestas. Las sesiones de voz no sacan al
+  agente de la sala aunque el plugin marque que está trabajando.
 - **Voz nativa experimental de OpenCode**: OpenCode expone
   `/api/experimental/voice/models`, pero en este entorno los modelos de voz
   disponibles están `available: false` (no hay credenciales de proveedor de voz
@@ -338,14 +364,19 @@ proyecto como ubicación).
 - `POST /settings` — `{ projectId, chatter?: "fixed" | "ai" | "off", autonomy?: boolean }`.
 - `POST /chatter` — `{ projectId, speaker, listeners, context }` (charla de
   descanso, disparada por la vista 3D).
+- `POST /voice/meeting/start` — `{ projectId }` convoca la reunión por voz:
+  envía a los agentes libres a la sala de conferencias (se omite si ya hay una
+  reunión de equipo normal en curso).
+- `POST /voice/meeting/end` — `{ projectId }` termina la reunión por voz y
+  devuelve a los agentes a sus escritorios (conserva la conversación).
 - `POST /voice/message` — `{ projectId, text, agent? }` envía un mensaje de la
-  reunión por voz al agente real de OpenCode (202 inmediato; la respuesta llega
-  por SSE como evento `voice` fases `thinking`/`reply`/`error` y al snapshot
-  `voice`).
+  reunión por voz al agente real de OpenCode (`agent: "auto"` o vacío elige al
+  agente más afín; 202 inmediato; la respuesta llega por SSE como evento
+  `voice` fases `thinking`/`reply`/`error` y al snapshot `voice`).
 - `POST /voice/cancel` — `{ projectId }` interrumpe la respuesta por voz en
   curso.
-- `POST /voice/reset` — `{ projectId }` borra la conversación por voz y olvida
-  las sesiones de voz del proyecto.
+- `POST /voice/reset` — `{ projectId }` borra la conversación por voz, termina
+  la reunión por voz y olvida las sesiones de voz del proyecto.
 - `POST /meeting` — `{ projectId, auto? }` convoca la reunión de equipo.
 - `POST /meeting/stop` — `{ projectId }` termina la reunión en curso.
 - `POST /office/customize` — `{ projectId, agent? , all?: boolean, auto?: boolean }`
@@ -375,10 +406,11 @@ estilos actuales de los agentes.
 La **reunión por voz** envía tus mensajes (escritos o dictados) al agente real
 de OpenCode en el proyecto, que puede usar sus herramientas (lectura y, si se
 lo pides, cambios) con permisos `allow`; solo ocurre cuando pulsas **🎙 Hablar**
-o **Enviar**. El dictado del navegador (Chrome/Edge) puede usar el servicio en
-línea del navegador para transcribir el audio; la síntesis de voz de las
-respuestas es local del navegador. El historial de la conversación por voz vive
-en memoria del servidor y no se escribe en disco.
+o **Enviar**. Convocar la reunión por voz solo mueve a los agentes a la sala en
+la vista 2D/3D. El dictado del navegador (Chrome/Edge) puede usar el servicio
+en línea del navegador para transcribir el audio; la síntesis de voz de las
+respuestas es local del navegador. El historial de la conversación por voz y la
+reunión por voz viven en memoria del servidor y no se escriben en disco.
 
 La **ejecución de propuestas** crea una sesión real de OpenCode en el
 directorio del proyecto con permisos `allow` y le pide al agente implementar la
@@ -444,6 +476,14 @@ por git.
   (`opencode service status`) y que el proyecto tenga `directory` asociado; el
   error aparece en el panel y en el feed. En condiciones normales la respuesta
   puede tardar unos segundos (o hasta ~1 minuto si el agente revisa archivos).
+- **El botón 📋 Reunión está deshabilitado**: hay una reunión por voz en curso;
+  pulsa **Terminar** en el panel Reunión por voz (o espera a que termine por
+  inactividad) para volver a convocar reuniones de equipo normales.
+- **Los agentes no se sientan en la sala al hablar por voz**: solo asisten los
+  agentes libres (sin sesión trabajando ni esperando aprobación) y no se mueven
+  si ya hay una reunión de equipo normal en curso; al pulsar **🎙 Hablar** o
+  enviar el mensaje deben caminar hacia la sala en unos segundos. Si acabas de
+  pulsar **Terminar** o **Nueva**, el siguiente mensaje los vuelve a convocar.
 - **Logs de OpenCode**: si el plugin falla al cargar, revisa
   `%USERPROFILE%\.local\share\opencode\log\opencode.log` buscando
   `agent-office`.

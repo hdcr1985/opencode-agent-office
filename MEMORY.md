@@ -14,7 +14,7 @@ registra arquitectura, decisiones, estado e historial.
 - **Nombre**: OpenCode Agent Office (`opencode-agent-office`).
 - **Repositorio**: <https://github.com/hdcr1985/opencode-agent-office> (rama `main`).
 - **Ruta local**: `C:\xampp\htdocs\opencode-agent-office`.
-- **Versión actual**: `0.5.0`.
+- **Versión actual**: `0.6.0`.
 - **Stack**:
   - Plugin OpenCode V2 en TypeScript (`index.ts`, dependencia `@opencode/plugin ^2.5.1`).
   - Servidor local en Node.js ESM sin dependencias externas (`server.mjs`, Node 18+).
@@ -37,13 +37,21 @@ registra arquitectura, decisiones, estado e historial.
 - `data/offices.json`: las 8 oficinas de VerifyCode2.0 personalizadas por IA.
 - `data/proposals.json`: ~40 propuestas reales de VerifyCode2.0 (se muestran
   hasta 24 en `/api/state` y 8 tarjetas en el panel).
-- **Reunión por voz** (v0.5.0): panel en 2D/3D con micrófono (Web Speech API del
-  navegador) + agente real de OpenCode + respuesta hablada (`speechSynthesis`).
-  La conversación vive en memoria del servidor (se borra con `Limpiar` o
-  reinicio); en VerifyCode2.0 se probó con `orchestrator` y
-  `security-specialist` y se dejó la conversación reiniciada.
-- Último commit subido: `aff97d1` (v0.5.0), más el ajuste de documentación
-  posterior.
+- **Reunión por voz** (v0.5.0, ampliada en v0.6.0): panel en 2D/3D con
+  micrófono (Web Speech API del navegador) + agente real de OpenCode + respuesta
+  hablada (`speechSynthesis`). En v0.6.0 los agentes libres se sientan en la
+  sala de conferencias al iniciar la reunión por voz (botón 🎙 Hablar o primer
+  mensaje), el selector por defecto es **Equipo · cualquiera responde** (modo
+  `auto`: elige al agente más afín por nombre/rol/tema o `orchestrator`), hay
+  botón **Terminar** (vuelven a sus escritorios, conserva la conversación),
+  **Nueva** borra y termina, y la sala se cierra sola tras 4 min de
+  inactividad. La conversación y la reunión viven en memoria del servidor (se
+  borran con `Limpiar`, `Nueva` o reinicio); en VerifyCode2.0 se probó con
+  `orchestrator`, `security-specialist` y `backend-specialist` y se dejó la
+  conversación reiniciada. En VerifyCode2.0 puede haber una reunión de equipo
+  normal automática en curso (la dispara el navegador del usuario).
+- Último commit subido: `aff97d1` y `85a91a8` (v0.5.0); la v0.6.0 se sube en
+  el commit de esta versión.
 
 ## Arquitectura
 
@@ -84,16 +92,21 @@ public3d/  (3D)  app.js, world.js, textures.js, avatars.js, sim.js, config.js, v
 - **`server.mjs`**: estado multi-proyecto; feed (máx. 80), sesiones (máx. 120),
   propuestas (máx. 40 por proyecto, snapshot expone 24), demo, reset, ajustes,
   charlas, reuniones, personalización de oficinas, ejecución, autonomía y
-  reunión por voz (`POST /voice/message`, `/voice/cancel`, `/voice/reset`).
-  Mantiene sesiones internas de IA en un workspace temporal
-  (`os.tmpdir()/opencode-agent-office-chatter`) para no crear proyectos
-  fantasma.
+  reunión por voz (`POST /voice/message`, `/voice/cancel`, `/voice/reset`,
+  `/voice/meeting/start`, `/voice/meeting/end`). Mantiene sesiones internas de
+  IA en un workspace temporal (`os.tmpdir()/opencode-agent-office-chatter`)
+  para no crear proyectos fantasma.
 - **`public/voice-client.mjs`**: panel de **Reunión por voz** compartido por 2D
   y 3D. Dictado con `SpeechRecognition`/`webkitSpeechRecognition` (Chrome/Edge,
-  `es-VE` → `es-419` → `es-ES`), lectura con `speechSynthesis` (elige voz
-  española, preferencia `es-VE`), selector de agente, leer respuestas on/off,
-  botones Hablar/Detener/Nueva, transcripción con scroll y envío por texto como
-  respaldo. Habla por SSE (`voice` fases `thinking`/`reply`/`error`/`cancelled`/
+  `es-VE` → `es-419` → `es-ES`), lectura con `speechSynthesis` (voz española
+  local, preferencia `es-VE`; si hay varias voces del mismo nivel reparte entre
+  agentes y varía el tono), selector con opción **Equipo · cualquiera responde**
+  (`auto`, por defecto) y los 8 agentes, leer respuestas on/off, botones
+  Hablar/Detener/Terminar/Nueva, transcripción con scroll y envío por texto como
+  respaldo. Exporta `buildVoiceConferenceMeeting(project)` para construir la
+  reunión sintética de la sala (`kind: "voice"`) que consumen 2D/3D. Al pulsar
+  Hablar llama `POST /voice/meeting/start`; escucha SSE (`voice` fases
+  `thinking`/`reply`/`error`/`cancelled`/`meeting-started`/`meeting-ended`/
   `reset`) y lee el snapshot `voice`; al recibir `reply` lee en voz alta si está
   activado. El estado del dictado/TTS y el agente elegido se guardan en
   `localStorage`.
@@ -142,8 +155,11 @@ Todo lo persistente vive en `data/` (en `.gitignore`):
 En memoria (se pierde al reiniciar el servidor): feed, sesiones activas, mapa
 de sesiones, reunión en curso, cola de guiones de charla (`chatterState`), cola
 de líneas de reunión, ejecución activa (`activeExecution`), timer de autonomía y
-la conversación por voz (`project.voice`: `transcript`, `sessions` por agente,
-`pending`). El snapshot expone `voice` con las últimas 30 líneas.
+la conversación/reunión por voz (`project.voice`: `transcript`, `sessions` por
+agente, `pending`, `meeting` con `active`/`attendees`/`startedAt`/
+`lastActivityAt`, `lastReply`). El snapshot expone `voice` con las últimas 30
+líneas, `meeting` y `lastReply`; las sesiones de OpenCode que pertenecen a
+`voice.sessions` se marcan con `session.voice = true` en el snapshot.
 Al arrancar: proyectos y propuestas se hidratan; propuestas `en_curso` vuelven a
 `propuesta` con nota de interrupción; las sesiones se repueblan con los eventos
 del plugin.
@@ -198,15 +214,56 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   modo no es `off`.
 - **Reunión por voz**:
   1. En 2D/3D, el panel **Reunión por voz** (o el botón **🎙 Voz** de la barra
-     superior) permite elegir agente y pulsar **🎙 Hablar**; el dictado del
-     navegador pasa a `POST /voice/message { projectId, text, agent }` (o se
-     escribe el mensaje en el campo y se pulsa **Enviar**).
-  2. El servidor valida proyecto/directorio/OpenCode, rechaza si ya hay una
-     respuesta pendiente (409), resuelve el agente con `resolveExecutionAgent`
-     (dueño si existe `.opencode/agents/<id>.md`, si no `orchestrator`, si no
-     `build`), agrega el mensaje del usuario al `transcript` y emite SSE
-     `voice/thinking` (el snapshot ya trae `pending`).
-  3. `runVoiceTurn` crea o reutiliza una sesión real de OpenCode por agente
+     superior) permite pulsar **🎙 Hablar** (el cliente llama
+     `POST /voice/meeting/start` y luego dicta) o escribir el mensaje y pulsar
+     **Enviar** (`POST /voice/message`). El selector trae por defecto
+     `agent: "auto"` (**Equipo · cualquiera responde**) y también los 8 agentes.
+  2. **Sala de conferencias**: `startVoiceMeeting(project)` convoca a los
+     agentes libres (`pickMeetingAttendees`, sin sesión `working`/`waiting`,
+     máx. 8) en `voice.meeting = { active, attendees, startedAt, lastActivityAt }`,
+     agrega feed «Convocó una reunión por voz…» y emite SSE
+     `voice/meeting-started`. Si hay una reunión de equipo normal activa se
+     omite (la conversación por voz funciona igual, sin moverlos). Mientras la
+     reunión por voz está activa: `startMeeting` rechaza reuniones normales
+     (auto se omite; manual 409), los clientes deshabilitan **📋 Reunión** y no
+     disparan auto-reuniones, y `maybeAutoExecute`/intervalo de autonomía no
+     lanzan propuestas. `endVoiceMeeting` (botón **Terminar**,
+     `POST /voice/meeting/end`) interrumpe la respuesta pendiente, limpia
+     `voice.meeting`/`lastReply` y burbujas `voice`, conserva el `transcript`,
+     avisa en feed y emite `voice/meeting-ended`. Un intervalo cada 20 s cierra
+     sola la reunión tras `VOICE_MEETING_IDLE_MS` (4 min) sin actividad.
+     `POST /voice/reset` (**Nueva**) y `Limpiar` reemplazan `project.voice` por
+     uno nuevo (terminan la sala y borran la conversación).
+  3. **Vista 2D/3D**: `public/voice-client.mjs` exporta
+     `buildVoiceConferenceMeeting(project)` que, si `voice.meeting.active`,
+     devuelve una reunión sintética (`kind: "voice"`, `phase: "live"`,
+     `topic: "Reunión por voz con el equipo"`, attendees, `current` desde
+     `pending`/`lastReply`, `proposals: []`). En 2D `getConferenceMeeting()` /
+     `getActiveConferenceMeeting()` la usan `frame`, `drawConferencePeople`,
+     `drawConferenceBubbles`, `renderRoster`, `agentStatusInfo` y la pantalla
+     de la sala; los asistentes de voz no se filtran por `isAgentBusy` y los
+     bocadillos usan `context: "voice"`/tono `voice`. En 3D se pasa a
+     `sim.setMeeting(...)` (los rigs caminan y se sientan con el mismo código
+     que las reuniones normales), `simSessions()` filtra las sesiones marcadas
+     `session.voice` mientras la sala de voz está activa para que el plugin no
+     los devuelva al escritorio como `mustWork`, `updateConferenceScreen` usa
+     la reunión sintética (pantalla con rama `meeting.kind === "voice"` en
+     `textures.js`), `rig.speaking` acepta `context: "voice"`, y roster/ficha
+     muestran «Reunión»/«preparando respuesta»/«hablando en la reunión» a los
+     asistentes de voz (el resumen del equipo cuenta «N en reunión»).
+  4. **Enrutamiento automático**: en `/voice/message` con `agent: "auto"` (o
+     vacío), `pickVoiceAgent(project, text)` normaliza el texto (minúsculas,
+     sin acentos), busca palabras clave en `VOICE_ROUTING` (`names` pesa 5/10
+     por nombre o rol explícito como «seguridad», «QA», «backend», «base de
+     datos», «frontend», «arquitectura», «SEO», «coordinador»; `topics` pesa
+     1/2 por tema como «endpoints», «migración», «pruebas», «RBAC») y elige el
+     mayor puntaje; si no hay coincidencias usa `orchestrator`. El agente
+     resultante se resuelve con `resolveExecutionAgent` (dueño si existe
+     `.opencode/agents/<id>.md`, si no `orchestrator`, si no `build`).
+  5. El servidor valida proyecto/directorio/OpenCode, rechaza si ya hay una
+     respuesta pendiente (409), agrega el mensaje del usuario al `transcript`
+     y emite SSE `voice/thinking` (el snapshot ya trae `pending` y `meeting`).
+     `runVoiceTurn` crea o reutiliza una sesión real de OpenCode por agente
      (`title: "Reunión por voz · <proyecto>"`, `agent`, `location.directory`,
      `metadata.agentOfficeVoice`, permisos `allow`) y envía el prompt de
      `buildVoicePrompt` (contexto de reunión activa, propuestas pendientes y,
@@ -214,21 +271,20 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
      respuestas deben ser breves (≤ 70 palabras), en español de Venezuela, sin
      markdown/emojis y con guardrails (sin commit/push, sin secretos, sin
      cambios no pedidos).
-  4. Polling cada 1.5 s a `GET /api/session/{id}`; como `outcome` puede ser el
+  6. Polling cada 1.5 s a `GET /api/session/{id}`; como `outcome` puede ser el
      del turno anterior, se espera a que `outcome` sea terminal **y**
      `time.idle` haya avanzado respecto al valor previo al prompt. Al terminar
      se lee el último texto `assistant` de `/message` (máx. 700 caracteres).
-  5. La respuesta se guarda en `transcript`, se publica en feed (🎙) y burbuja
-     (`context: "voice"`, 15 s, texto recortado a 160 para la burbuja) y se
-     emite SSE `voice/reply` con el texto completo (el cliente lo lee en voz
-     alta). `voice/error` guarda el error, lo muestra en panel/feed y olvida la
-     sesión de ese agente para reintentar con una nueva.
-  6. `POST /voice/cancel` interrumpe la sesión pendiente y emite
-     `voice/cancelled`; `POST /voice/reset` interrumpe, borra el `transcript` y
-     las sesiones de voz del proyecto, y emite `voice/reset`. `Limpiar` hace lo
-     mismo. Mientras hay una voz pendiente, `maybeAutoExecute` y el intervalo de
-     autonomía no lanzan propuestas.
-  7. TTS y dictado son del navegador; el servidor no sintetiza ni transcribe
+     La respuesta se guarda en `transcript` y `lastReply`, se publica en feed
+     (🎙) y burbuja (`context: "voice"`, 15 s, texto recortado a 160) y se emite
+     SSE `voice/reply` con el texto completo (el cliente lo lee en voz alta).
+     `voice/error` guarda el error, lo muestra en panel/feed y olvida la sesión
+     de ese agente para reintentar con una nueva.
+  7. `POST /voice/cancel` interrumpe la sesión pendiente y emite
+     `voice/cancelled` (la sala sigue activa). `POST /voice/reset` (**Nueva**)
+     interrumpe, borra `transcript`/sesiones de voz y termina la sala, y emite
+     `voice/reset`. `Limpiar` hace lo mismo.
+  8. TTS y dictado son del navegador; el servidor no sintetiza ni transcribe
      audio. Los modelos de voz nativos de OpenCode
      (`/api/experimental/voice/models`) estaban todos `available: false`.
 - **Ejecución de propuestas**:
@@ -340,7 +396,24 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
     natural en voz alta. El dictado de Chrome/Edge puede usar internet; la voz
     de respuesta es local. No se lee automáticamente cada evento `say` de otros
     agentes para evitar voces duplicadas; solo se lee la respuesta del agente
-    elegido.
+    que responde en cada turno. Si hay varias voces españolas del mismo nivel
+    en el navegador, se reparten entre agentes (hash del id) y se varía el tono.
+16. **Reunión por voz sentada en la sala**: se modela con un estado propio
+    (`voice.meeting`) y una reunión sintética en el cliente (`kind: "voice"`,
+    construida por `buildVoiceConferenceMeeting`) en vez de reutilizar
+    `project.meeting`, para no mezclar la generación de propuestas/guiones con
+    la conversación por voz ni pisar una reunión normal activa. Al estar activa
+    se bloquean reuniones normales y la autonomía; al terminar (botón, `Nueva`,
+    `Limpiar` o 4 min de inactividad) los clientes vuelven a pasar `null`/la
+    reunión normal a `sim.setMeeting`, y los agentes regresan a sus escritorios.
+    Las sesiones de voz se marcan `voice: true` en el snapshot y `simSessions()`
+    las excluye de `sim.setSessions` durante la sala de voz para que el estado
+    `working` que emite el plugin no saque al agente de la conferencia; en 2D
+    los asistentes de voz tampoco se filtran por `isAgentBusy`. El modo `auto`
+    enruta por nombre/rol (peso alto) y tema (peso bajo) con
+    `pickVoiceAgent`; un solo agente responde por turno (el que hable queda
+    resaltado, con burbuja y voz propia), lo que evita 8 llamadas simultáneas
+    por mensaje.
 
 ## Historial de versiones
 
@@ -418,6 +491,29 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
 - README actualizado (sección de uso, API, privacidad, estructura, problemas y
   sincronización con VerifyCode2.0) y versión `0.5.0`.
 
+### v0.6.0 — (2026-12-23, commit de esta versión) — Reunión por voz en la sala
+- **Agentes a la sala**: `POST /voice/meeting/start` y `/voice/meeting/end`;
+  `voice.meeting` (attendees libres, startedAt, lastActivityAt), botón
+  **Terminar**, cierre automático tras 4 min de inactividad, bloqueo de
+  reuniones normales y de autonomía mientras dura, `Nueva`/`Limpiar` terminan la
+  sala. En 2D/3D los asistentes se sientan en la sala de conferencias; las
+  sesiones de voz no los devuelven al escritorio; la pantalla de la sala, el
+  roster y la ficha muestran la reunión por voz y quién prepara/habla.
+- **Cualquiera responde**: opción por defecto **Equipo · cualquiera responde**
+  (`agent: "auto"`) con enrutamiento por palabras clave (`VOICE_ROUTING`:
+  nombres/roles con peso alto y temas con peso bajo; fallback `orchestrator`);
+  sigue disponible elegir cualquier agente en el selector. Reparto de voces
+  españolas por agente cuando hay varias instaladas.
+- **UI**: cuarta acción **Terminar**, estados/hints de sala, avisos
+  `meeting-started`/`meeting-ended`, `buildVoiceConferenceMeeting` exportado
+  desde `voice-client.mjs`, botón **📋 Reunión** deshabilitado durante la
+  reunión por voz y guardas de auto-reunión en ambos clientes y en el servidor.
+- **Snapshots/SSE**: `voice.meeting`, `voice.lastReply`, `session.voice`;
+  eventos `voice/meeting-started` y `voice/meeting-ended`; pantalla 3D con rama
+  de voz en `textures.js` y pantalla 2D con mensaje de voz.
+- README actualizado (sección de uso, API, privacidad, problemas) y versión
+  `0.6.0`.
+
 ### Documentación — memoria del proyecto
 - Se agrega `MEMORY.md` (este archivo) con arquitectura, datos, flujos,
   decisiones e historial.
@@ -449,6 +545,30 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   errores de consola. En ese Chrome `SpeechRecognition` está disponible y las
   voces españolas instaladas eran `es-ES` (Helena, Laura, Pablo). La
   conversación de prueba se reinició al final (quedan respuestas en el feed).
+- v0.6.0:
+  - API: `POST /voice/meeting/start` devolvió 8 asistentes y el snapshot
+    `voice.meeting.active=true`; `POST /meeting` normal respondió 409 mientras
+    la sala de voz estaba activa; `/voice/meeting/end` desactivó la sala
+    conservando las 2 líneas del transcript; `/voice/reset` dejó `voice` vacío.
+  - Enrutamiento real con `agent: "auto"`: «Equipo, ¿qué opina seguridad sobre
+    los endpoints de mutación?…» respondió `security-specialist` (se corrigió
+    el empate inicial con `backend-specialist` dando peso alto a nombres/roles);
+    un mensaje genérico respondió `orchestrator`. Primer turno ~12–27 s
+    (el agente revisó el proyecto); respuestas breves en español de Venezuela.
+  - CDP 2D: por defecto el selector es `auto` (**Equipo · cualquiera
+    responde**); pulsar 🎙 Hablar convocó a los 8 agentes y el roster mostró
+    «8 en reunión», **📋 Reunión** deshabilitado y **Terminar** habilitado;
+    cancelar micrófono y pulsar **Terminar** devolvió a los agentes y mostró
+    «Terminaste la reunión por voz…»; enviar un mensaje en `auto` sentó a los 8,
+    marcó al `orchestrator` como «preparando respuesta» y luego «hablando en la
+    reunión», respondió «VOZ AUTO OK.»; **Terminar** conservó el transcript y
+    **Nueva** lo limpió. Sin errores de consola ni excepciones.
+  - CDP 3D: al cambiar al proyecto `pushmasters_v1.0` con una reunión por voz
+    activa (8 asistentes), el roster mostró «8 en reunión» y los 8 «yendo a la
+    sala de conferencias» (el headless con SwiftShader avanza lento), con
+    **Terminar** habilitado y **📋 Reunión** deshabilitado, sin errores de
+    consola. `node --check` OK en `server.mjs`, `voice-client.mjs`,
+    `public/app.js`, `public3d/app.js` y `public3d/textures.js`.
 
 ## Limitaciones conocidas y próximos pasos posibles
 
@@ -460,11 +580,14 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
 - **Reunión por voz**: el dictado necesita Chrome o Edge (Web Speech API) y,
   en esos navegadores, internet; en otros navegadores solo queda el texto. La
   voz de respuesta depende de las voces instaladas en el sistema/navegador
-  (se prefiere `es-VE`, luego `es-419`/`es-ES`). Es push-to-talk de un turno a
-  la vez (no full-duplex ni wake word); cada turno consume tokens de OpenCode y
-  crea/reutiliza sesiones reales en el proyecto; los modelos de voz nativos de
-  OpenCode no estaban disponibles en este entorno; el historial de voz no se
-  persiste en `data/`.
+  (se prefiere `es-VE`, luego `es-419`/`es-ES`; en este equipo solo había
+  `es-ES`). Es push-to-talk de un turno a la vez (no full-duplex ni wake word)
+  y responde un solo agente por mensaje (el más afín en modo `auto` o el
+  elegido); cada turno consume tokens de OpenCode y crea/reutiliza sesiones
+  reales en el proyecto; los modelos de voz nativos de OpenCode no estaban
+  disponibles en este entorno; el historial y la reunión por voz no se
+  persisten en `data/`. Los agentes ocupados (sesión `working`/`waiting`) no
+  asisten a la sala; la reunión por voz se cierra sola tras 4 min sin actividad.
 - **Feed y sesiones en memoria**: se pierden al reiniciar el servidor.
 - **Ejecución**: requiere el servicio de OpenCode activo y consume tokens;
   permisos `allow` implican riesgo si el proyecto no tiene buenos contratos;

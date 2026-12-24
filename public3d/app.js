@@ -10,7 +10,7 @@ import { createSimulation } from "./sim.js";
 import { drawMonitorScreen } from "./textures.js";
 import { getAgentProfile } from "../agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_THEMES, OFFICE_PLANTS, OFFICE_ARTS, OFFICE_TOYS } from "../office-style.mjs";
-import { initVoicePanel } from "../voice-client.mjs";
+import { initVoicePanel, buildVoiceConferenceMeeting } from "../voice-client.mjs";
 
 const FEED_ICONS = {
   tool: "▶",
@@ -65,6 +65,30 @@ const voiceUI = initVoicePanel({
 });
 if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
 
+function voiceMeetingActive() {
+  return Boolean(serverState.voice?.meeting?.active);
+}
+
+function isVoiceConference(meeting) {
+  return Boolean(meeting && (meeting.kind === "voice" || meeting.voice));
+}
+
+/** Reunión visible en la sala: la reunión de equipo activa o, si no hay, la reunión por voz. */
+function getConferenceMeeting() {
+  const normal = serverState.meeting;
+  if (normal && normal.active) return normal;
+  const voice = buildVoiceConferenceMeeting(serverState);
+  if (voice) return voice;
+  return normal && normal.phase === "ended" ? normal : null;
+}
+
+/** Para la simulación: las sesiones de voz no sacan al agente de la sala mientras dura la reunión por voz. */
+function simSessions() {
+  const sessions = serverState.sessions || [];
+  if (!voiceMeetingActive()) return sessions;
+  return sessions.filter((session) => !session.voice);
+}
+
 /* ---------- Estado cliente ---------- */
 function emptyProject() {
   return {
@@ -86,7 +110,14 @@ function emptyProject() {
     officeCustomizing: false,
     autonomy: false,
     execution: null,
-    voice: { active: false, pending: null, agent: null, transcript: [] },
+    voice: {
+      active: false,
+      pending: null,
+      agent: null,
+      transcript: [],
+      meeting: { active: false, attendees: [], startedAt: 0, lastActivityAt: 0 },
+      lastReply: null,
+    },
   };
 }
 
@@ -646,8 +677,8 @@ function resetSceneForProject() {
   officeStylesKey = "";
   sim.resetAll();
   ensureRigs(serverState.sessions || []);
-  sim.setSessions(serverState.sessions || []);
-  sim.setMeeting(serverState.meeting || null);
+  sim.setSessions(simSessions());
+  sim.setMeeting(getConferenceMeeting());
   applyOfficeStylesToScene(true);
   renderRoster();
 }
@@ -656,14 +687,14 @@ function resetSceneForProject() {
 let conferenceScreenKey = "";
 
 function updateConferenceScreen() {
-  const meeting = serverState.meeting || null;
+  const meeting = getConferenceMeeting();
   const proposals = serverState.proposals || [];
   const current = meeting && meeting.current ? `${meeting.current.speaker}:${meeting.current.t}:${meeting.current.text}` : "";
   const key = [
     serverState.id || "",
     serverState.project || "",
     meeting
-      ? `${meeting.id}:${meeting.phase}:${meeting.active ? 1 : 0}:${meeting.ready ? 1 : 0}:${meeting.topic}:${(meeting.proposals || []).length}:${(meeting.attendees || []).join(",")}:${meeting.lineIndex}`
+      ? `${meeting.kind || "normal"}:${meeting.id}:${meeting.phase}:${meeting.active ? 1 : 0}:${meeting.ready ? 1 : 0}:${meeting.topic}:${(meeting.proposals || []).length}:${(meeting.attendees || []).join(",")}:${meeting.lineIndex}`
       : "none",
     current,
     proposals.length,
@@ -788,6 +819,11 @@ function renderRoster() {
   let onBreak = 0;
   let inMeeting = 0;
 
+  const voiceState = serverState.voice || {};
+  const voiceAttendees =
+    voiceState.meeting?.active && Array.isArray(voiceState.meeting.attendees) ? new Set(voiceState.meeting.attendees) : null;
+  const voicePendingAgent = voiceState.pending?.agent || null;
+
   const ids = [...AGENT_ORDER, ...[...rigs.keys()].filter((id) => !AGENT_ORDER.includes(id))];
   for (const id of ids) {
     const rig = rigs.get(id);
@@ -798,7 +834,17 @@ function renderRoster() {
     let statusText = "Sin sesión";
     let roleText = cfg.role;
 
-    if (session && session.status === "working") {
+    if (voiceAttendees && voiceAttendees.has(id)) {
+      cls = "is-meeting";
+      statusText = "Reunión";
+      inMeeting += 1;
+      const seated = rig.inMeeting || (rig.mode === "conference" && rig.meetingSeat !== null);
+      if (seated) {
+        roleText = `${cfg.role} · 📋 ${rig.speaking ? "hablando en la reunión" : voicePendingAgent === id ? "preparando respuesta" : "en la sala de conferencias"}`;
+      } else {
+        roleText = `${cfg.role} · 📋 yendo a la sala de conferencias`;
+      }
+    } else if (session && session.status === "working") {
       cls = "is-working";
       statusText = "Trabajando";
       working += 1;
@@ -917,6 +963,17 @@ function agentRuntimeInfo(id) {
   const rig = rigs.get(id);
   const grouped = groupSessions(serverState.sessions || []);
   const session = activeSession(grouped.get(id));
+  const voiceState = serverState.voice || {};
+  const voiceAttendees =
+    voiceState.meeting?.active && Array.isArray(voiceState.meeting.attendees) ? voiceState.meeting.attendees : [];
+  if (voiceAttendees.includes(id)) {
+    const speaking = Boolean(rig && rig.speaking);
+    const preparing = voiceState.pending?.agent === id;
+    return {
+      cls: "is-meeting",
+      text: `En reunión por voz · ${speaking ? "hablando en la sala" : preparing ? "preparando respuesta" : "sala de conferencias"}`,
+    };
+  }
   if (session && session.status === "working") {
     return {
       cls: "is-working",
@@ -1063,12 +1120,15 @@ function renderMeetingUI() {
     const hasProject = Boolean(serverState.id);
     const meeting = serverState.meeting;
     const active = Boolean(meeting && meeting.active);
-    meetingBtn.disabled = !hasProject;
+    const voiceActive = voiceMeetingActive();
+    meetingBtn.disabled = !hasProject || (!active && voiceActive);
     meetingBtn.classList.toggle("is-meeting-live", active);
     meetingBtn.textContent = active ? "■ Terminar reunión" : "📋 Reunión";
     meetingBtn.title = active
       ? "Terminar la reunión en curso y enviar a los agentes de vuelta a sus oficinas"
-      : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
+      : voiceActive
+        ? "Hay una reunión por voz en curso; termínala desde el panel Reunión por voz"
+        : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
   }
   if (autonomyToggle) {
     autonomyToggle.disabled = !serverState.id;
@@ -1329,8 +1389,8 @@ function connect() {
       const changed = applyServerState(message.state);
       if (changed) resetSceneForProject();
       ensureRigs(serverState.sessions || []);
-      sim.setSessions(serverState.sessions || []);
-      sim.setMeeting(serverState.meeting || null);
+      sim.setSessions(simSessions());
+      sim.setMeeting(getConferenceMeeting());
     }
     if (message.event && (!message.event.projectId || message.event.projectId === selectedProjectId)) onLiveEvent(message.event);
     renderUI();
@@ -1477,12 +1537,12 @@ function loop(nowPerf) {
   const chatterNow = serverState.chatter || {};
   for (const rig of rigs.values()) {
     const line = chatterNow[rig.id];
-    rig.speaking = Boolean(line && line.context === "meeting" && line.until > nowEpoch);
+    rig.speaking = Boolean(line && (line.context === "meeting" || line.context === "voice") && line.until > nowEpoch);
   }
-  sim.setMeeting(serverState.meeting || null);
+  sim.setMeeting(getConferenceMeeting());
 
   const { foosballPlaying } = sim.update(tSec, dt);
-  const grouped = groupSessions(serverState.sessions || []);
+  const grouped = groupSessions(simSessions());
   updateRigVisuals(tSec, nowPerf, nowPerf, dt, grouped);
   updatePulses(tSec);
   updateChatterDirector(nowPerf);
@@ -1516,6 +1576,7 @@ function maybeAutoMeeting() {
   if ((serverState.chatterMode || "fixed") === "off") return;
   const meeting = serverState.meeting;
   if (meeting && meeting.active) return;
+  if (voiceMeetingActive()) return;
   const nowMs = Date.now();
   if (nowMs - PAGE_STARTED_AT < 90_000) return;
   if (nowMs - lastAutoMeetingAttempt < 45_000) return;

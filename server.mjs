@@ -65,6 +65,43 @@ const VOICE_MAX_REPLY = 700
 const VOICE_BUBBLE_CHARS = 160
 const VOICE_TRANSCRIPT_MAX = 120
 const VOICE_BUBBLE_MS = 15_000
+const VOICE_MEETING_IDLE_MS = 4 * 60_000
+// Palabras clave para elegir automáticamente qué agente responde (modo "auto").
+// "names" son nombres/roles explícitos (pesan más); "topics" son temas que dominan.
+const VOICE_ROUTING = {
+  orchestrator: {
+    names: ["orchestrator", "coordinador", "coordina", "coordinacion", "general"],
+    topics: [],
+  },
+  "module-architect": {
+    names: ["module-architect", "module architect", "arquitecto", "arquitecta", "arquitectura"],
+    topics: ["estructura", "diseno", "modulos"],
+  },
+  "database-specialist": {
+    names: ["database-specialist", "database specialist", "database", "base de datos", "bases de datos", "bd"],
+    topics: ["sql", "migracion", "migraciones", "tabla", "tablas", "esquema", "columna", "columnas"],
+  },
+  "backend-specialist": {
+    names: ["backend-specialist", "backend specialist", "backend", "codeigniter", "php"],
+    topics: ["controlador", "controladores", "controller", "endpoint", "endpoints", "api", "modelo", "modelos"],
+  },
+  "frontend-specialist": {
+    names: ["frontend-specialist", "frontend specialist", "frontend", "metronic"],
+    topics: ["interfaz", "vista", "vistas", "html", "css", "javascript", "formulario", "pantalla"],
+  },
+  "security-specialist": {
+    names: ["security-specialist", "security specialist", "security", "seguridad"],
+    topics: ["rbac", "permiso", "permisos", "autenticacion", "auth", "vulnerabilidad", "vulnerabilidades", "token", "sesion", "csrf", "xss"],
+  },
+  "qa-specialist": {
+    names: ["qa-specialist", "qa specialist", "qa", "calidad"],
+    topics: ["prueba", "pruebas", "test", "tests", "testing", "bug", "bugs", "regresion", "verificar", "verificacion"],
+  },
+  "seo-specialist": {
+    names: ["seo-specialist", "seo specialist", "seo"],
+    topics: ["posicionamiento", "sitemap", "palabras clave", "metadatos", "google"],
+  },
+}
 
 const AGENT_ORDER = [
   "orchestrator",
@@ -259,6 +296,10 @@ function loadOfficeStyles() {
 }
 
 /* ---------- Proyectos ---------- */
+function createVoiceMeetingState() {
+  return { active: false, attendees: [], startedAt: 0, lastActivityAt: 0 }
+}
+
 function createVoiceState() {
   return {
     seq: 0,
@@ -266,6 +307,8 @@ function createVoiceState() {
     sessions: {},
     pending: null,
     lastAgent: null,
+    meeting: createVoiceMeetingState(),
+    lastReply: null,
   }
 }
 
@@ -411,18 +454,27 @@ function meetingSnapshot(meeting, t) {
 
 function voiceSnapshot(voice) {
   const state = voice || createVoiceState()
+  const meeting = state.meeting || createVoiceMeetingState()
   return {
-    active: Boolean(state.pending || state.transcript.length),
+    active: Boolean(state.pending || state.transcript.length || meeting.active),
     pending: state.pending
       ? { agent: state.pending.agent, text: state.pending.text, startedAt: state.pending.startedAt }
       : null,
     agent: state.lastAgent || null,
     transcript: state.transcript.slice(-30).map((line) => ({ ...line })),
+    meeting: {
+      active: Boolean(meeting.active),
+      attendees: meeting.active && Array.isArray(meeting.attendees) ? [...meeting.attendees] : [],
+      startedAt: meeting.startedAt || 0,
+      lastActivityAt: meeting.lastActivityAt || 0,
+    },
+    lastReply: state.lastReply ? { ...state.lastReply } : null,
   }
 }
 
 function projectSnapshot(project) {
   const t = now()
+  const voiceSessionIds = new Set(Object.values(project.voice?.sessions || {}))
   return {
     id: project.id,
     project: project.project,
@@ -436,7 +488,7 @@ function projectSnapshot(project) {
     now: t,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
-    sessions: [...project.sessions.values()].map((session) => ({ ...session })),
+    sessions: [...project.sessions.values()].map((session) => ({ ...session, voice: voiceSessionIds.has(session.sessionID) })),
     feed: project.feed.slice(0, MAX_FEED),
     meeting: meetingSnapshot(project.meeting, t),
     lastMeetingAt: project.lastMeetingAt || 0,
@@ -1865,6 +1917,10 @@ function stopMeeting(project) {
 async function startMeeting(project, { auto = false } = {}) {
   const t = now()
   if (project.meeting && project.meeting.active) return { ok: false, status: 409, error: "Ya hay una reunión en curso" }
+  if (project.voice?.meeting?.active) {
+    if (auto) return { ok: false, skipped: true }
+    return { ok: false, status: 409, error: "Hay una reunión por voz en curso; termínala antes de convocar una reunión de equipo" }
+  }
   if (auto) {
     if (getChatterMode(project.id) === "off") return { ok: false, skipped: true }
     if (t - (project.lastMeetingAt || 0) < MEETING_AUTO_INTERVAL_MS) return { ok: false, skipped: true }
@@ -2419,7 +2475,7 @@ function maybeAutoExecute(project) {
   if (!getAutonomy(project.id)) return
   if (project.activeExecution) return
   if (project.meeting && project.meeting.active) return
-  if (project.voice && project.voice.pending) return
+  if (project.voice && (project.voice.pending || project.voice.meeting?.active)) return
   if (now() < (project.nextAutoExecuteAt || 0)) return
   const priorityRank = { alta: 0, media: 1, baja: 2 }
   const candidates = project.proposals
@@ -2442,7 +2498,7 @@ function maybeAutoExecute(project) {
 function scheduleAutoExecution(project) {
   if (!getAutonomy(project.id) || project.activeExecution) return
   if (project.meeting && project.meeting.active) return
-  if (project.voice && project.voice.pending) return
+  if (project.voice && (project.voice.pending || project.voice.meeting?.active)) return
   if (project.autoExecTimer) clearTimeout(project.autoExecTimer)
   const wait = Math.max(1200, (project.nextAutoExecuteAt || 0) - now() + 500)
   project.autoExecTimer = setTimeout(() => {
@@ -2458,7 +2514,7 @@ setInterval(() => {
       getAutonomy(project.id) &&
       !project.activeExecution &&
       !(project.meeting && project.meeting.active) &&
-      !(project.voice && project.voice.pending)
+      !(project.voice && (project.voice.pending || project.voice.meeting?.active))
     ) {
       maybeAutoExecute(project)
     }
@@ -2533,6 +2589,84 @@ function buildVoicePrompt(project, agent, userText, { fresh = false, history = [
     `Si necesitas revisar algo del proyecto, usa tus herramientas primero y luego contesta. No hagas commit ni push, no toques secretos y no cambies archivos que el dueño no te haya pedido.`,
   )
   return lines.join("\n")
+}
+
+function pickVoiceAgent(project, rawText) {
+  const normalized = String(rawText || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  let best = null
+  let bestScore = 0
+  for (const [agent, routing] of Object.entries(VOICE_ROUTING)) {
+    if (!AGENT_ORDER.includes(agent)) continue
+    let score = 0
+    const countMatches = (keyword) => {
+      const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      const matches = normalized.match(new RegExp(`\\b${escaped}\\b`, "g"))
+      return matches ? matches.length : 0
+    }
+    for (const keyword of routing.names || []) {
+      score += countMatches(keyword) * (keyword.includes(" ") ? 10 : 5)
+    }
+    for (const keyword of routing.topics || []) {
+      score += countMatches(keyword) * (keyword.includes(" ") ? 2 : 1)
+    }
+    if (score > bestScore) {
+      best = agent
+      bestScore = score
+    }
+  }
+  return resolveExecutionAgent(project, best || "orchestrator")
+}
+
+/** Sienta al equipo en la sala de conferencias para la reunión por voz actual. */
+function startVoiceMeeting(project, { broadcastEvent = true } = {}) {
+  const voice = project.voice || (project.voice = createVoiceState())
+  if (!voice.meeting) voice.meeting = createVoiceMeetingState()
+  const t = now()
+  if (voice.meeting.active) {
+    voice.meeting.lastActivityAt = t
+    return { ok: true, already: true, attendees: voice.meeting.attendees }
+  }
+  if (project.meeting && project.meeting.active) {
+    return { ok: false, skipped: true, error: "Hay una reunión de equipo en curso" }
+  }
+  const attendees = pickMeetingAttendees(project)
+  if (!attendees.length) return { ok: false, status: 409, error: "No hay agentes libres para la reunión por voz" }
+  voice.meeting = { active: true, attendees, startedAt: t, lastActivityAt: t }
+  project.updatedAt = t
+  const convener = attendees.includes("orchestrator") ? "orchestrator" : attendees[0]
+  pushFeed(project, convener, `Convocó una reunión por voz en la sala de conferencias (${attendees.length} agentes)`, "meeting", null)
+  if (broadcastEvent) broadcast({ kind: "voice", phase: "meeting-started", projectId: project.id, project: project.project, attendees, t })
+  return { ok: true, attendees }
+}
+
+/** Termina la reunión por voz: los agentes vuelven a sus escritorios (el historial se conserva). */
+function endVoiceMeeting(project, { reason = "user", silent = false } = {}) {
+  const voice = project.voice
+  const meeting = voice?.meeting
+  if (!meeting || !meeting.active) return false
+  const t = now()
+  if (voice.pending) interruptVoicePending(project)
+  voice.meeting = createVoiceMeetingState()
+  voice.lastReply = null
+  project.chatter = Object.fromEntries(Object.entries(project.chatter || {}).filter(([, value]) => !value || value.context !== "voice"))
+  project.updatedAt = t
+  if (!silent) {
+    const convener = meeting.attendees.includes("orchestrator") ? "orchestrator" : meeting.attendees[0] || "orchestrator"
+    pushFeed(
+      project,
+      convener,
+      reason === "idle"
+        ? "La reunión por voz terminó por inactividad; el equipo vuelve a sus escritorios"
+        : "Terminó la reunión por voz; el equipo vuelve a sus escritorios",
+      "meeting",
+      null,
+    )
+    broadcast({ kind: "voice", phase: "meeting-ended", projectId: project.id, project: project.project, reason, t })
+  }
+  return true
 }
 
 async function runVoiceTurn(project, voice, pending) {
@@ -2630,6 +2764,8 @@ async function runVoiceTurn(project, voice, pending) {
     voice.transcript.push({ id: voice.seq, role: "agent", agent, text: reply, t })
     if (voice.transcript.length > VOICE_TRANSCRIPT_MAX) voice.transcript.splice(0, voice.transcript.length - VOICE_TRANSCRIPT_MAX)
     voice.lastAgent = agent
+    voice.lastReply = { agent, text: cleanMeetingText(reply, 200), t }
+    if (voice.meeting) voice.meeting.lastActivityAt = t
     project.chatter[agent] = { text: cleanMeetingText(reply, VOICE_BUBBLE_CHARS), until: t + VOICE_BUBBLE_MS, context: "voice" }
     pushFeed(project, agent, `“${reply}”`, "voice", null)
     project.updatedAt = t
@@ -2638,6 +2774,7 @@ async function runVoiceTurn(project, voice, pending) {
     errorMessage = errorMessage || "No pudo responder."
     // si la sesión falló, el próximo intento arranca una conversación nueva con ese agente
     if (sessionID) delete voice.sessions[agent]
+    if (voice.meeting) voice.meeting.lastActivityAt = t
     pushFeed(project, agent, `No pudo responder en la reunión por voz: ${errorMessage}`, "error", null)
     project.updatedAt = t
     broadcast({ kind: "voice", phase: "error", projectId: project.id, project: project.project, agent, error: errorMessage, sessionID, t })
@@ -2657,8 +2794,13 @@ function startVoiceMessage(project, rawText, requestedAgent) {
   if (!resolveOpencodeService(false).url) return { ok: false, status: 503, error: "OpenCode no está disponible" }
   const voice = project.voice || (project.voice = createVoiceState())
   if (voice.pending) return { ok: false, status: 409, error: "El agente todavía está respondiendo; espera o pulsa Detener" }
-  const agent = resolveExecutionAgent(project, agentId(requestedAgent) || "orchestrator")
+  // al primer mensaje (o si la sala estaba vacía) el equipo va a la sala de conferencias
+  startVoiceMeeting(project)
+  const rawAgent = agentId(requestedAgent)
+  const agent = rawAgent && rawAgent !== "auto" ? resolveExecutionAgent(project, rawAgent) : pickVoiceAgent(project, userText)
   const t = now()
+  if (voice.meeting?.active) voice.meeting.lastActivityAt = t
+  voice.lastReply = null
   voice.seq += 1
   const entryId = voice.seq
   voice.transcript.push({ id: entryId, role: "user", text: userText, t })
@@ -2675,7 +2817,9 @@ function cancelVoiceMessage(project) {
   const pending = project.voice?.pending || null
   if (!pending) return false
   interruptVoicePending(project)
-  project.updatedAt = now()
+  const t = now()
+  if (project.voice?.meeting) project.voice.meeting.lastActivityAt = t
+  project.updatedAt = t
   pushFeed(project, pending.agent, "Detuvo la respuesta por voz", "voice", null)
   broadcast({ kind: "voice", phase: "cancelled", projectId: project.id, project: project.project, agent: pending.agent })
   return true
@@ -2688,6 +2832,17 @@ function resetVoiceConversation(project) {
   project.updatedAt = now()
   broadcast({ kind: "voice", phase: "reset", projectId: project.id, project: project.project, agent: pending?.agent || null })
 }
+
+// La reunión por voz se cierra sola si nadie habla durante un rato
+setInterval(() => {
+  for (const project of projects.values()) {
+    const voice = project.voice
+    const meeting = voice?.meeting
+    if (!meeting?.active || voice.pending) continue
+    if (now() - (meeting.lastActivityAt || meeting.startedAt || 0) < VOICE_MEETING_IDLE_MS) continue
+    endVoiceMeeting(project, { reason: "idle" })
+  }
+}, 20_000).unref?.()
 
 /* ---------- HTTP ---------- */
 function sendJson(res, status, body) {
@@ -2938,6 +3093,28 @@ const server = http.createServer(async (req, res) => {
       if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
       resetVoiceConversation(project)
       return sendJson(res, 200, { ok: true })
+    }
+
+    if (req.method === "POST" && pathname === "/voice/meeting/start") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const result = startVoiceMeeting(project)
+      if (!result.ok) {
+        if (result.skipped) return sendJson(res, 200, { ok: true, skipped: true })
+        return sendJson(res, result.status || 409, { ok: false, error: result.error })
+      }
+      return sendJson(res, 202, { ok: true, attendees: result.attendees, already: Boolean(result.already) })
+    }
+
+    if (req.method === "POST" && pathname === "/voice/meeting/end") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const ended = endVoiceMeeting(project, { reason: "user" })
+      return sendJson(res, 200, { ok: true, ended })
     }
 
     if (req.method === "POST" && pathname === "/chatter") {

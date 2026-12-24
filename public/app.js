@@ -1,7 +1,7 @@
 /* Agent Office · visualizador 2D (sin dependencias externas) */
 import { getAgentProfile } from "./agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_TOY_EMOJI } from "./office-style.mjs";
-import { initVoicePanel } from "./voice-client.mjs";
+import { initVoicePanel, buildVoiceConferenceMeeting } from "./voice-client.mjs";
 
 const W = 1920;
 const H = 1200;
@@ -197,7 +197,14 @@ function emptyProject() {
     officeCustomizing: false,
     autonomy: false,
     execution: null,
-    voice: { active: false, pending: null, agent: null, transcript: [] },
+    voice: {
+      active: false,
+      pending: null,
+      agent: null,
+      transcript: [],
+      meeting: { active: false, attendees: [], startedAt: 0, lastActivityAt: 0 },
+      lastReply: null,
+    },
   };
 }
 
@@ -253,6 +260,24 @@ const voiceUI = initVoicePanel({
   agents: AGENT_ORDER.map((id) => ({ id, label: AGENTS[id].label, role: AGENTS[id].role, color: AGENTS[id].color })),
 });
 if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
+
+function isVoiceConference(meeting) {
+  return Boolean(meeting && (meeting.kind === "voice" || meeting.voice));
+}
+
+/** Reunión visible en la sala: la reunión de equipo activa o, si no hay, la reunión por voz. */
+function getConferenceMeeting() {
+  const normal = serverState.meeting;
+  if (normal && normal.active) return normal;
+  const voice = buildVoiceConferenceMeeting(serverState);
+  if (voice) return voice;
+  return normal && normal.phase === "ended" ? normal : null;
+}
+
+function getActiveConferenceMeeting() {
+  const meeting = getConferenceMeeting();
+  return meeting && meeting.active ? meeting : null;
+}
 
 /* ---------- Utilidades ---------- */
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -3281,7 +3306,9 @@ function drawConferenceScreen2D(c, meeting) {
           ? "El equipo se reúne e investiga el proyecto para proponer mejoras…"
           : phase === "ended"
             ? `Reunión finalizada · ${propCount} propuesta${propCount === 1 ? "" : "s"} registrada${propCount === 1 ? "" : "s"}`
-            : "Reunión en curso…";
+            : meeting.kind === "voice"
+              ? "Reunión por voz: el equipo escucha y responde en la sala…"
+              : "Reunión en curso…";
       c.fillText(fitText(c, msg, w - 32), x + 16, y + 35);
     }
     if (meeting.ready && (meeting.proposals || []).length) {
@@ -3323,34 +3350,38 @@ function isAgentBusy(id) {
 }
 
 function drawConferencePeople(c, t, nowEpoch) {
-  const meeting = serverState.meeting;
+  const meeting = getConferenceMeeting();
   const active = Boolean(meeting && meeting.active);
   drawConferenceScreen2D(c, meeting);
   if (!active) return;
+  const voiceMode = isVoiceConference(meeting);
   const attendees = Array.isArray(meeting.attendees) ? meeting.attendees : [];
   const chatter = serverState.chatter || {};
   attendees.slice(0, CONF_SEATS.length).forEach((id, index) => {
-    if (isAgentBusy(id)) return;
+    if (!voiceMode && isAgentBusy(id)) return;
     const seat = CONF_SEATS[index];
     const cfg = agentInfo(id);
     const line = chatter[id];
-    const speaking = Boolean(line && line.until > nowEpoch && line.context === "meeting");
+    const speaking = Boolean(line && line.until > nowEpoch && (line.context === "meeting" || line.context === "voice"));
     drawMiniAgent(c, seat.x, seat.y, cfg, t, index * 1.3, speaking);
   });
 }
 
 function drawConferenceBubbles(c, nowEpoch) {
-  const meeting = serverState.meeting;
-  if (!meeting || !meeting.active) return;
+  const meeting = getActiveConferenceMeeting();
+  if (!meeting) return;
+  const voiceMode = isVoiceConference(meeting);
   const attendees = Array.isArray(meeting.attendees) ? meeting.attendees : [];
   const chatter = serverState.chatter || {};
+  const tone = voiceMode ? "voice" : "meeting";
   attendees.slice(0, CONF_SEATS.length).forEach((id, index) => {
-    if (isAgentBusy(id)) return;
+    if (!voiceMode && isAgentBusy(id)) return;
     const seat = CONF_SEATS[index];
     const line = chatter[id];
-    if (!line || line.until <= nowEpoch || line.context !== "meeting") return;
+    if (!line || line.until <= nowEpoch) return;
+    if (voiceMode ? line.context !== "voice" : line.context !== "meeting") return;
     const cfg = agentInfo(id);
-    drawBubble(c, seat.x, seat.y - 38, `“${line.text}”`, "meeting", cfg.color);
+    drawBubble(c, seat.x, seat.y - 38, `“${line.text}”`, tone, cfg.color);
   });
 }
 
@@ -3377,8 +3408,11 @@ function frame(t) {
   const nowEpoch = Date.now() + serverOffset;
   const stations = buildStations();
   const active = stations.filter((st) => st.session && st.session.status === "working").length;
-  const meeting = serverState.meeting && serverState.meeting.active ? serverState.meeting : null;
-  const attendees = new Set(meeting && Array.isArray(meeting.attendees) ? meeting.attendees.filter((id) => !isAgentBusy(id)) : []);
+  const meeting = getActiveConferenceMeeting();
+  const voiceMeeting = isVoiceConference(meeting);
+  const attendees = new Set(
+    meeting && Array.isArray(meeting.attendees) ? meeting.attendees.filter((id) => voiceMeeting || !isAgentBusy(id)) : [],
+  );
   const c = ctx;
 
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3430,28 +3464,34 @@ function renderRoster() {
   let working = 0;
   let waiting = 0;
   let inMeeting = 0;
-  const meeting = serverState.meeting && serverState.meeting.active ? serverState.meeting : null;
+  const meeting = getActiveConferenceMeeting();
+  const voiceMeeting = isVoiceConference(meeting);
   const attendees = new Set(meeting && Array.isArray(meeting.attendees) ? meeting.attendees : []);
   const chatter = serverState.chatter || {};
+  const voicePending = serverState.voice?.pending || null;
   const nowEpoch = Date.now() + serverOffset;
 
   for (const st of stations) {
     const session = st.session;
     let status = sessionStatus(session);
-    if (session && session.status === "working") working += 1;
-    if (session && session.status === "waiting") waiting += 1;
     const busy = Boolean(session && (session.status === "working" || session.status === "waiting"));
-    const isAttendee = Boolean(meeting && attendees.has(st.id) && !busy);
+    const isAttendee = Boolean(meeting && attendees.has(st.id) && (voiceMeeting || !busy));
+    const isVoiceAttendee = Boolean(voiceMeeting && isAttendee);
+    if (session && session.status === "working" && !isVoiceAttendee) working += 1;
+    if (session && session.status === "waiting" && !isVoiceAttendee) waiting += 1;
 
     let roleText = st.cfg.role;
-    if (session && session.status === "working" && session.tool) roleText = `${st.cfg.role} · ${session.tool}`;
-    else if (session && session.status === "waiting") roleText = `${st.cfg.role} · esperando aprobación`;
-    else if (isAttendee) {
+    if (isAttendee) {
       const line = chatter[st.id];
-      const speaking = Boolean(line && line.context === "meeting" && line.until > nowEpoch);
+      const speaking = Boolean(line && line.until > nowEpoch && (line.context === "meeting" || line.context === "voice"));
+      const preparing = Boolean(isVoiceAttendee && voicePending && voicePending.agent === st.id);
       status = { text: "Reunión", cls: "is-meeting" };
-      roleText = `${st.cfg.role} · 📋 ${speaking ? "hablando en la reunión" : "en la sala de conferencias"}`;
+      roleText = `${st.cfg.role} · 📋 ${speaking ? "hablando en la reunión" : preparing ? "preparando respuesta" : "en la sala de conferencias"}`;
       inMeeting += 1;
+    } else if (session && session.status === "working" && session.tool) {
+      roleText = `${st.cfg.role} · ${session.tool}`;
+    } else if (session && session.status === "waiting") {
+      roleText = `${st.cfg.role} · esperando aprobación`;
     }
 
     const button = document.createElement("button");
@@ -3533,6 +3573,19 @@ function agentStatusInfo(id) {
   const list = (serverState.sessions || []).filter((session) => (session.agent || "build") === id);
   const score = (session) => (session.status === "waiting" ? 3 : session.status === "working" ? 2 : 1);
   const session = [...list].sort((a, b) => score(b) - score(a) || (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null;
+  const meeting = getActiveConferenceMeeting();
+  const voiceMeeting = isVoiceConference(meeting);
+  if (voiceMeeting && meeting && Array.isArray(meeting.attendees) && meeting.attendees.includes(id)) {
+    const line = (serverState.chatter || {})[id];
+    const nowEpoch = Date.now() + serverOffset;
+    const speaking = Boolean(line && line.until > nowEpoch && (line.context === "meeting" || line.context === "voice"));
+    const pending = serverState.voice?.pending;
+    const preparing = Boolean(pending && pending.agent === id);
+    return {
+      cls: "is-meeting",
+      text: `En reunión por voz · ${speaking ? "hablando en la sala" : preparing ? "preparando respuesta" : "sala de conferencias"}`,
+    };
+  }
   if (session && session.status === "working") {
     return {
       cls: "is-working",
@@ -3540,7 +3593,6 @@ function agentStatusInfo(id) {
     };
   }
   if (session && session.status === "waiting") return { cls: "is-waiting", text: "Esperando aprobación" };
-  const meeting = serverState.meeting && serverState.meeting.active ? serverState.meeting : null;
   if (meeting && Array.isArray(meeting.attendees) && meeting.attendees.includes(id)) {
     return { cls: "is-meeting", text: "En reunión · sala de conferencias" };
   }
@@ -3687,12 +3739,15 @@ function renderMeetingUI() {
     const hasProject = Boolean(serverState.id);
     const meeting = serverState.meeting;
     const active = Boolean(meeting && meeting.active);
-    meetingBtn.disabled = !hasProject;
+    const voiceMeetingActive = Boolean(serverState.voice?.meeting?.active);
+    meetingBtn.disabled = !hasProject || (!active && voiceMeetingActive);
     meetingBtn.classList.toggle("is-meeting-live", active);
     meetingBtn.textContent = active ? "■ Terminar reunión" : "📋 Reunión";
     meetingBtn.title = active
       ? "Terminar la reunión en curso"
-      : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
+      : voiceMeetingActive
+        ? "Hay una reunión por voz en curso; termínala desde el panel Reunión por voz"
+        : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
   }
   if (autonomyToggle) {
     autonomyToggle.disabled = !serverState.id;
@@ -4157,6 +4212,7 @@ function maybeAutoMeeting() {
   if ((serverState.chatterMode || "fixed") === "off") return;
   const meeting = serverState.meeting;
   if (meeting && meeting.active) return;
+  if (serverState.voice?.meeting?.active) return;
   const nowMs = Date.now();
   if (nowMs - PAGE_STARTED_AT < 90_000) return;
   if (nowMs - lastAutoMeetingAttempt < 45_000) return;

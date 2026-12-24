@@ -644,6 +644,25 @@ export function drawConferenceScreen(g, w, h, data = {}) {
     g.fillStyle = "rgba(148,163,184,.85)";
     g.font = `600 18px ${font}`;
     g.fillText("Revisando archivos, documentación, git y actividad reciente.", listX, listY + 136, listW);
+  } else if (meeting.kind === "voice") {
+    g.textAlign = "left";
+    g.fillStyle = "rgba(226,232,240,.94)";
+    g.font = `600 27px ${font}`;
+    g.fillText("Reunión por voz con el dueño del proyecto.", listX, listY + 54, listW);
+    g.fillStyle = "rgba(147,197,253,.92)";
+    g.font = `600 21px ${font}`;
+    g.fillText("El equipo está en la sala de conferencias; cualquier agente puede responder.", listX, listY + 98, listW);
+    g.fillStyle = "rgba(148,163,184,.85)";
+    g.font = `600 18px ${font}`;
+    const pending = meeting.current && meeting.current.text === "Preparando respuesta…" ? meeting.current : null;
+    g.fillText(
+      pending
+        ? `${screenAgentLabel(pending.speaker)} está preparando su respuesta…`
+        : "Habla por micrófono o escribe en el panel Reunión por voz.",
+      listX,
+      listY + 136,
+      listW,
+    );
   } else if (!proposals.length) {
     g.textAlign = "left";
     g.fillStyle = "rgba(226,232,240,.88)";

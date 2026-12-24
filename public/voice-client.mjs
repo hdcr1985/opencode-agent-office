@@ -7,6 +7,42 @@ const RECOGNITION_LANGS = ["es-VE", "es-419", "es-ES"];
 const STORE_AGENT = "agent-office-voice-agent";
 const STORE_TTS = "agent-office-voice-tts";
 const STORE_LANG = "agent-office-voice-lang";
+const AUTO_AGENT = "auto";
+
+/** Reunión sintética para la sala de conferencias mientras dura la reunión por voz. */
+export function buildVoiceConferenceMeeting(project) {
+  const voice = project?.voice;
+  const state = voice?.meeting;
+  if (!state || !state.active || !Array.isArray(state.attendees) || !state.attendees.length) return null;
+  const pending = voice.pending || null;
+  const last = voice.lastReply || null;
+  const current = pending
+    ? { speaker: pending.agent, text: "Preparando respuesta…", t: pending.startedAt }
+    : last
+      ? { speaker: last.agent, text: last.text, t: last.t }
+      : null;
+  return {
+    id: `voice-${state.startedAt || 0}`,
+    active: true,
+    phase: "live",
+    mode: "voice",
+    auto: false,
+    kind: "voice",
+    voice: true,
+    topic: "Reunión por voz con el equipo",
+    attendees: state.attendees.slice(0, 10),
+    startedAt: state.startedAt || 0,
+    readyAt: state.startedAt || 0,
+    liveAt: state.startedAt || 0,
+    endedAt: 0,
+    ready: true,
+    lineIndex: 0,
+    lineCount: 0,
+    current,
+    transcript: [],
+    proposals: [],
+  };
+}
 
 function loadValue(key, fallback) {
   try {
@@ -32,10 +68,14 @@ function cleanForSpeech(value) {
     .trim();
 }
 
-function pitchForAgent(agent) {
+function hashForAgent(agent) {
   let hash = 0;
-  for (const char of String(agent || "")) hash = (hash + char.charCodeAt(0)) % 7;
-  return 0.9 + hash * 0.035;
+  for (const char of String(agent || "")) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
+  return Math.abs(hash);
+}
+
+function pitchForAgent(agent) {
+  return 0.9 + (hashForAgent(agent) % 7) * 0.035;
 }
 
 function formatClock(t) {
@@ -54,6 +94,7 @@ export function initVoicePanel({ agents = [] } = {}) {
   const micBtn = document.getElementById("voiceMicBtn");
   const stopBtn = document.getElementById("voiceStopBtn");
   const newBtn = document.getElementById("voiceNewBtn");
+  const leaveBtn = document.getElementById("voiceLeaveBtn");
   const hintEl = document.getElementById("voiceHint");
   const transcriptEl = document.getElementById("voiceTranscript");
   const formEl = document.getElementById("voiceForm");
@@ -68,14 +109,18 @@ export function initVoicePanel({ agents = [] } = {}) {
   const colorFor = (id) => byId.get(id)?.color || "#64748b";
 
   agentSelect.textContent = "";
+  const autoOption = document.createElement("option");
+  autoOption.value = AUTO_AGENT;
+  autoOption.textContent = "Equipo · cualquiera responde";
+  agentSelect.append(autoOption);
   for (const agent of agents) {
     const option = document.createElement("option");
     option.value = agent.id;
     option.textContent = agent.role ? `${agent.label} · ${agent.role}` : agent.label;
     agentSelect.append(option);
   }
-  let selectedAgent = loadValue(STORE_AGENT, "orchestrator");
-  if (!byId.has(selectedAgent)) selectedAgent = byId.has("orchestrator") ? "orchestrator" : agents[0]?.id || "orchestrator";
+  let selectedAgent = loadValue(STORE_AGENT, AUTO_AGENT);
+  if (selectedAgent !== AUTO_AGENT && !byId.has(selectedAgent)) selectedAgent = AUTO_AGENT;
   agentSelect.value = selectedAgent;
 
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -143,7 +188,7 @@ export function initVoicePanel({ agents = [] } = {}) {
     }
   }
 
-  function pickSpanishVoice() {
+  function pickSpanishVoice(agent) {
     if (!voices.length) loadVoices();
     const score = (lang) => {
       const value = String(lang || "").toLowerCase().replace("_", "-");
@@ -154,16 +199,15 @@ export function initVoicePanel({ agents = [] } = {}) {
       if (value.startsWith("es-")) return 4;
       return 99;
     };
-    let best = null;
-    let bestScore = 99;
-    for (const voice of voices) {
-      const current = score(voice.lang);
-      if (current < bestScore) {
-        best = voice;
-        bestScore = current;
-      }
-    }
-    return best;
+    const ranked = voices
+      .map((voice) => ({ voice, score: score(voice.lang) }))
+      .filter((entry) => entry.score < 99)
+      .sort((a, b) => a.score - b.score || String(a.voice.name).localeCompare(String(b.voice.name)));
+    if (!ranked.length) return null;
+    const bestScore = ranked[0].score;
+    // si hay varias voces del mismo nivel (p. ej. varias es-ES), cada agente usa una distinta
+    const pool = bestScore <= 1 ? ranked.filter((entry) => entry.score === bestScore) : ranked.slice(0, 3);
+    return (pool[hashForAgent(agent) % pool.length] || ranked[0]).voice;
   }
 
   function cancelSpeech() {
@@ -183,7 +227,7 @@ export function initVoicePanel({ agents = [] } = {}) {
     const synth = window.speechSynthesis;
     cancelSpeech();
     const utterance = new SpeechSynthesisUtterance(clean);
-    const voice = pickSpanishVoice();
+    const voice = pickSpanishVoice(agent);
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -214,6 +258,15 @@ export function initVoicePanel({ agents = [] } = {}) {
     }
   }
 
+  function ensureVoiceRoom() {
+    if (!currentProjectId || projectSnapshot?.voice?.meeting?.active) return;
+    fetch("/voice/meeting/start", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: currentProjectId }),
+    }).catch(() => {});
+  }
+
   function startListening() {
     if (!recognitionSupported) {
       setLocal("Este navegador no permite dictado por voz. Usa Chrome o Edge, o escribe tu mensaje abajo.", "error");
@@ -226,6 +279,7 @@ export function initVoicePanel({ agents = [] } = {}) {
     cancelRecognition();
     setLocal("", "");
     listeningPartial = "";
+    ensureVoiceRoom();
 
     const lang = RECOGNITION_LANGS[activeLangIndex] || "es-VE";
     const rec = new SpeechRecognitionCtor();
@@ -317,7 +371,7 @@ export function initVoicePanel({ agents = [] } = {}) {
     const message = String(rawText || "").replace(/\s+/g, " ").trim();
     if (!message || !currentProjectId) return;
     if (sending || projectSnapshot?.voice?.pending) return;
-    if (!byId.has(selectedAgent)) selectedAgent = "orchestrator";
+    if (selectedAgent !== AUTO_AGENT && !byId.has(selectedAgent)) selectedAgent = AUTO_AGENT;
     cancelSpeech();
     setLocal("", "");
     sending = true;
@@ -397,8 +451,9 @@ export function initVoicePanel({ agents = [] } = {}) {
   }
 
   function render() {
-    const voice = projectSnapshot?.voice || { active: false, pending: null, agent: null, transcript: [] };
+    const voice = projectSnapshot?.voice || { active: false, pending: null, agent: null, transcript: [], meeting: { active: false } };
     const pending = voice.pending || null;
+    const meetingActive = Boolean(voice.meeting && voice.meeting.active);
     const hasProject = Boolean(currentProjectId);
     const busy = Boolean(pending) || sending;
 
@@ -419,7 +474,8 @@ export function initVoicePanel({ agents = [] } = {}) {
 
     stopBtn.disabled = !hasProject || !pending;
     const hasConversation = Boolean((voice.transcript || []).length);
-    newBtn.disabled = !hasProject || (!busy && !hasConversation);
+    newBtn.disabled = !hasProject || (!busy && !hasConversation && !meetingActive);
+    if (leaveBtn) leaveBtn.disabled = !hasProject || !meetingActive;
 
     if (inputEl) inputEl.disabled = !hasProject || busy;
     if (sendBtn) sendBtn.disabled = !hasProject || busy;
@@ -430,6 +486,7 @@ export function initVoicePanel({ agents = [] } = {}) {
       voice.transcript?.[voice.transcript.length - 1]?.id || 0,
       pending ? `${pending.agent}:${pending.startedAt}:${pending.text}` : "none",
       sending ? `sending:${selectedAgent}` : "",
+      meetingActive ? 1 : 0,
       hasProject ? 1 : 0,
     ].join("|");
     if (transcriptKey !== lastTranscriptKey) {
@@ -438,11 +495,15 @@ export function initVoicePanel({ agents = [] } = {}) {
     }
 
     let status = "En espera";
-    if (listening) status = "Escuchando…";
+    if (!hasProject) status = "Sin proyecto";
+    else if (listening) status = "Escuchando…";
     else if (busy) status = "Pensando…";
-    else if (hasConversation) status = "En reunión";
-    setStatus(hasProject ? status : "Sin proyecto");
+    else if (meetingActive) status = "En reunión";
+    else if (hasConversation && localMessage) status = "En espera";
+    setStatus(status);
 
+    const teamMode = selectedAgent === AUTO_AGENT;
+    const chosenName = teamMode ? "el equipo" : labelFor(selectedAgent);
     let hint = "";
     let tone = "";
     if (!hasProject) {
@@ -461,11 +522,20 @@ export function initVoicePanel({ agents = [] } = {}) {
       tone = localTone || "info";
     } else if (!recognitionSupported) {
       hint = "Este navegador no permite dictado por voz (usa Chrome o Edge). Escribe tu mensaje abajo y el agente responderá igual.";
+    } else if (meetingActive) {
+      hint = hasConversation
+        ? teamMode
+          ? "Reunión por voz en la sala de conferencias. Pulsa 🎙 o escribe: responde el agente más afín (puedes nombrarlo)."
+          : `Reunión por voz en la sala de conferencias. Pulsa 🎙 o escribe para hablar con ${chosenName}.`
+        : teamMode
+          ? "Los agentes están en la sala de conferencias. Pulsa 🎙 Hablar y cuéntale al equipo lo que necesitas: responde el agente más afín (puedes nombrarlo, p. ej. «seguridad» o «QA»)."
+          : `Los agentes están en la sala de conferencias. Pulsa 🎙 Hablar y cuéntale a ${chosenName} lo que necesitas.`;
     } else if (hasConversation) {
-      hint = "Pulsa 🎙 para seguir hablando o escribe abajo. La respuesta se lee en voz alta.";
+      hint = "La reunión por voz terminó. Pulsa 🎙 Hablar o escribe para volver a convocar al equipo en la sala.";
     } else {
-      const agent = labelFor(selectedAgent);
-      hint = `Pulsa 🎙 Hablar, cuéntale a ${agent} lo que necesitas y escucha su respuesta.`;
+      hint = teamMode
+        ? "Pulsa 🎙 Hablar, cuéntale al equipo lo que necesitas y escucha la respuesta. Responde el agente más afín (puedes nombrarlo, p. ej. «seguridad» o «QA»)."
+        : `Pulsa 🎙 Hablar, cuéntale a ${chosenName} lo que necesitas y escucha su respuesta.`;
     }
     setHint(hint, tone);
   }
@@ -514,6 +584,24 @@ export function initVoicePanel({ agents = [] } = {}) {
       body: JSON.stringify({ projectId: currentProjectId }),
     }).catch(() => setLocal("No se pudo contactar al servidor de la oficina.", "error"));
   });
+
+  if (leaveBtn) {
+    leaveBtn.addEventListener("click", () => {
+      if (!currentProjectId) return;
+      cancelSpeech();
+      cancelRecognition();
+      setLocal("Terminando la reunión por voz…", "info");
+      render();
+      fetch("/voice/meeting/end", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId: currentProjectId }),
+      }).catch(() => {
+        setLocal("No se pudo contactar al servidor de la oficina.", "error");
+        render();
+      });
+    });
+  }
 
   formEl.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -565,6 +653,17 @@ export function initVoicePanel({ agents = [] } = {}) {
       } else if (ev.phase === "cancelled") {
         cancelSpeech();
         setLocal("Respuesta detenida.", "info");
+      } else if (ev.phase === "meeting-started") {
+        setLocal("", "");
+      } else if (ev.phase === "meeting-ended") {
+        cancelSpeech();
+        cancelRecognition();
+        setLocal(
+          ev.reason === "idle"
+            ? "La reunión por voz terminó por inactividad; el equipo vuelve a sus escritorios."
+            : "Terminaste la reunión por voz; el equipo vuelve a sus escritorios.",
+          "info",
+        );
       } else if (ev.phase === "reset") {
         cancelSpeech();
         cancelRecognition();
