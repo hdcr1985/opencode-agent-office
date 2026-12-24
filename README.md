@@ -4,8 +4,9 @@ Plugin para **OpenCode V2** + **oficina virtual 2D/3D** que muestra en tiempo
 real lo que hacen los agentes de un proyecto (herramientas, delegaciones a
 subagentes, skills, permisos, diálogo y cierres de sesión), los reúne en una
 **sala de conferencias** para investigar el proyecto y proponer mejoras, deja
-que cada agente **personalice su oficina** y permite **ejecutar esas mejoras**
-de verdad en el proyecto con OpenCode.
+que cada agente **personalice su oficina**, permite **hablar con ellos por voz**
+(micrófono + respuesta hablada) y permite **ejecutar esas mejoras** de verdad en
+el proyecto con OpenCode.
 
 Este repositorio es el paquete completo de Agent Office:
 
@@ -16,8 +17,8 @@ Este repositorio es el paquete completo de Agent Office:
   charlas y reuniones, personaliza oficinas y ejecuta las propuestas.
 - **Oficina 2D** (`public/`) y **oficina 3D** (`public3d/`, Three.js servido
   localmente) con mapa ampliado, una oficina de vidrio personalizable por
-  agente, sala de conferencias, rincones de descanso y panel de propuestas con
-  ejecución y autonomía.
+  agente, sala de conferencias, rincones de descanso, panel de propuestas con
+  ejecución y autonomía y **reunión por voz** con los agentes.
 - **Memoria del desarrollo** (`MEMORY.md`): arquitectura, decisiones de diseño,
   datos persistidos, flujos, historial de versiones y próximos pasos.
 
@@ -195,6 +196,47 @@ Selector en el panel Actividad: `Fijas / locales (sin costo)`,
   - Las propuestas se guardan por proyecto en `data/proposals.json` (se
     conservan al reiniciar y al pulsar Limpiar; se evita repetir títulos).
 
+### Reunión por voz con los agentes
+
+En 2D y 3D hay un panel **Reunión por voz** (el botón **🎙 Voz** de la barra
+superior lleva directo a él). Sirve para hablarle al equipo con el micrófono y
+escuchar la respuesta del agente:
+
+- **Elige el agente** que responde (por defecto `orchestrator`). Pulsa
+  **🎙 Hablar**, habla y vuelve a pulsar el botón si quieres cancelar antes de
+  que termine. El dictado usa la **Web Speech API** del navegador: funciona en
+  Chrome y Edge, necesita permiso de micrófono y, en esos navegadores, conexión
+  a internet (el audio lo transcribe el servicio del navegador). En otros
+  navegadores, o si prefieres no usar micrófono, escribe el mensaje en el campo
+  inferior y pulsa **Enviar**.
+- **El agente responde de verdad**: el servidor crea (o reutiliza) una sesión
+  real de OpenCode en el proyecto con el agente elegido (`Reunión por voz ·
+  <proyecto>`, permisos `allow` como en la ejecución de propuestas) y le manda
+  tu mensaje con contexto de la reunión (tema de reunión activa, propuestas
+  pendientes y, si el agente se suma después, la conversación previa). El prompt
+  pide una respuesta breve (máx. ~70 palabras) en español de Venezuela, sin
+  markdown ni emojis, y los mismos guardrails: sin commit/push ni cambios que
+  no hayas pedido.
+- **La respuesta se ve y se escucha**: aparece en la conversación del panel, en
+  el feed (🎙) y como burbuja en la oficina. Si **🔊 Leer respuestas** está
+  activo, se lee en voz alta con la síntesis de voz del navegador
+  (`speechSynthesis`, voz española local; prefiere `es-VE`, luego `es-419` y
+  `es-ES`). Puedes desactivarlo cuando quieras.
+- **Conversación con memoria**: mientras hablas con el mismo agente se reutiliza
+  su sesión de OpenCode (más rápido y con contexto). Si cambias de agente, se
+  abre una sesión nueva para ese agente con la conversación previa como
+  contexto. **Nueva** borra la conversación y empieza de cero; **■ Detener**
+  interrumpe la respuesta en curso. Si OpenCode falla o tarda más de 3 minutos,
+  se muestra el error y el siguiente intento arranca una sesión nueva.
+- **Costo y límites**: cada turno consume tokens del proveedor configurado en
+  OpenCode. La conversación vive en la memoria del servidor (no se guarda en
+  `data/`); `Limpiar` la borra y reiniciar el servidor también. Mientras hay una
+  respuesta por voz en curso, la autonomía no lanza propuestas.
+- **Voz nativa experimental de OpenCode**: OpenCode expone
+  `/api/experimental/voice/models`, pero en este entorno los modelos de voz
+  disponibles están `available: false` (no hay credenciales de proveedor de voz
+  configuradas), por eso la oficina usa dictado + voz del navegador.
+
 ### Personalización de las oficinas
 
 Cada agente puede personalizar su propia oficina de vidrio. El estilo se aplica
@@ -296,6 +338,14 @@ proyecto como ubicación).
 - `POST /settings` — `{ projectId, chatter?: "fixed" | "ai" | "off", autonomy?: boolean }`.
 - `POST /chatter` — `{ projectId, speaker, listeners, context }` (charla de
   descanso, disparada por la vista 3D).
+- `POST /voice/message` — `{ projectId, text, agent? }` envía un mensaje de la
+  reunión por voz al agente real de OpenCode (202 inmediato; la respuesta llega
+  por SSE como evento `voice` fases `thinking`/`reply`/`error` y al snapshot
+  `voice`).
+- `POST /voice/cancel` — `{ projectId }` interrumpe la respuesta por voz en
+  curso.
+- `POST /voice/reset` — `{ projectId }` borra la conversación por voz y olvida
+  las sesiones de voz del proyecto.
 - `POST /meeting` — `{ projectId, auto? }` convoca la reunión de equipo.
 - `POST /meeting/stop` — `{ projectId }` termina la reunión en curso.
 - `POST /office/customize` — `{ projectId, agent? , all?: boolean, auto?: boolean }`
@@ -322,13 +372,21 @@ contenido completo de los archivos); en modo **Fijas / locales** no sale nada
 del equipo. La personalización de oficinas en modo IA envía solo los roles y
 estilos actuales de los agentes.
 
-La **ejecución de propuestas** es la única función que modifica archivos:
-crea una sesión real de OpenCode en el directorio del proyecto con permisos
-`allow` y le pide al agente implementar la mejora. Solo ocurre cuando vos
-pulsás **▶ Ejecutar mejora** o cuando activás la **Autonomía** (desactivada por
-defecto). No hace commit ni push: los cambios quedan sin commitear para que los
-revises. Los datos de ejecución quedan en `data/` (ignorado por git):
-`settings.json`, `projects.json`, `proposals.json` y `offices.json`.
+La **reunión por voz** envía tus mensajes (escritos o dictados) al agente real
+de OpenCode en el proyecto, que puede usar sus herramientas (lectura y, si se
+lo pides, cambios) con permisos `allow`; solo ocurre cuando pulsas **🎙 Hablar**
+o **Enviar**. El dictado del navegador (Chrome/Edge) puede usar el servicio en
+línea del navegador para transcribir el audio; la síntesis de voz de las
+respuestas es local del navegador. El historial de la conversación por voz vive
+en memoria del servidor y no se escribe en disco.
+
+La **ejecución de propuestas** crea una sesión real de OpenCode en el
+directorio del proyecto con permisos `allow` y le pide al agente implementar la
+mejora. Solo ocurre cuando pulsas **▶ Ejecutar mejora** o cuando activas la
+**Autonomía** (desactivada por defecto). Estas funciones no hacen commit ni
+push: los cambios quedan sin commitear para que los revises. Los datos de
+ejecución quedan en `data/` (ignorado por git): `settings.json`,
+`projects.json`, `proposals.json` y `offices.json`.
 
 ## Estructura
 
@@ -336,7 +394,7 @@ revises. Los datos de ejecución quedan en `data/` (ignorado por git):
 index.ts          Plugin de OpenCode V2 (entrypoint del paquete)
 install.mjs       Instalador del plugin en proyectos de OpenCode
 server.mjs        Servidor HTTP + SSE + estáticos (/ y /3d), estado por proyecto
-public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs
+public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs + voice-client.mjs
 public3d/         Vista 3D (Three.js local en vendor/), texturas y simulación
 package.json      Metadatos y dependencia @opencode/plugin
 README.md         Uso, instalación, API y solución de problemas
@@ -345,16 +403,14 @@ MEMORY.md         Memoria del desarrollo: arquitectura, decisiones e historial
 
 ## Sincronización con VerifyCode2.0
 
-Este repositorio y el proyecto **VerifyCode2.0** comparten el mismo código de
-Agent Office y deben mantenerse sincronizados:
+El plugin se distribuye a los proyectos con `node install.mjs --all`: en
+**VerifyCode2.0** debe ser idéntico a `.opencode/plugins/agent-office/index.ts`.
+El servidor y las vistas 2D/3D se ejecutan desde este repositorio
+(`C:\xampp\htdocs\opencode-agent-office`); la copia antigua que quedó en
+`VerifyCode2.0/tools/agent-office/` está obsoleta y no se usa.
 
-- `index.ts` ↔ `.opencode/plugins/agent-office/index.ts`
-- `server.mjs` ↔ `tools/agent-office/server.mjs`
-- `public/` ↔ `tools/agent-office/public/`
-- `public3d/` ↔ `tools/agent-office/public3d/`
-
-Los archivos de datos (`data/`) y `install-plugin.mjs` (instalador para
-proyectos hermanos de VerifyCode2.0) son propios de cada entorno.
+Los archivos de datos (`data/`) son propios de cada entorno y están ignorados
+por git.
 
 ## Solución de problemas
 
@@ -372,14 +428,22 @@ proyectos hermanos de VerifyCode2.0) son propios de cada entorno.
   hay reuniones automáticas, pero el botón **📋 Reunión** sigue funcionando.
 - **No hay propuestas**: aparecen al iniciar la primera reunión; si la IA falla,
   el servidor usa el plan local.
-- **No se puede ejecutar una propuesta**: revisá que OpenCode esté corriendo
+- **No se puede ejecutar una propuesta**: revisa que OpenCode esté corriendo
   (`opencode service status`), que el proyecto tenga `directory` asociado y que
   no haya otra mejora en ejecución en ese proyecto. El error se muestra en la
   tarjeta de la propuesta.
 - **La oficina no se personalizó sola**: la personalización automática ocurre a
   los ~25 s de abrir la vista, solo si el modo no es `Apagadas` y hay agentes
-  sin estilo; también podés usar **🎨 Personalizar oficina** en la ficha de
+  sin estilo; también puedes usar **🎨 Personalizar oficina** en la ficha de
   cada agente.
+- **No funciona el micrófono**: usa Chrome o Edge en `http://127.0.0.1:4599`
+  (el dictado necesita permiso de micrófono y conexión a internet). Si el
+  navegador no lo soporta, escribe el mensaje en el campo del panel; la
+  respuesta del agente y su lectura en voz alta funcionan igual.
+- **La reunión por voz no responde**: revisa que OpenCode esté corriendo
+  (`opencode service status`) y que el proyecto tenga `directory` asociado; el
+  error aparece en el panel y en el feed. En condiciones normales la respuesta
+  puede tardar unos segundos (o hasta ~1 minuto si el agente revisa archivos).
 - **Logs de OpenCode**: si el plugin falla al cargar, revisa
   `%USERPROFILE%\.local\share\opencode\log\opencode.log` buscando
   `agent-office`.

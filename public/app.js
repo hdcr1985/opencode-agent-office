@@ -1,6 +1,7 @@
 /* Agent Office · visualizador 2D (sin dependencias externas) */
 import { getAgentProfile } from "./agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_TOY_EMOJI } from "./office-style.mjs";
+import { initVoicePanel } from "./voice-client.mjs";
 
 const W = 1920;
 const H = 1200;
@@ -107,6 +108,7 @@ const FEED_ICONS = {
   leave: "−",
   say: "💬",
   chat: "💬",
+  voice: "🎙",
   meeting: "📋",
   proposal: "💡",
   office: "🎨",
@@ -168,6 +170,7 @@ const BUBBLE_TONES = {
   skill: { bg: "#ede9fe", fg: "#5b21b6", border: "#c4b5fd" },
   speech: { bg: "#eef2ff", fg: "#1e293b", border: null },
   chat: { bg: "#ecfeff", fg: "#155e75", border: "#67e8f9" },
+  voice: { bg: "#eff6ff", fg: "#1e3a8a", border: "#93c5fd" },
   meeting: { bg: "#fff7ed", fg: "#7c2d12", border: "#fdba74" },
   office: { bg: "#fdf2f8", fg: "#831843", border: "#f9a8d4" },
   info: { bg: "#ffffff", fg: "#0f172a", border: null },
@@ -194,6 +197,7 @@ function emptyProject() {
     officeCustomizing: false,
     autonomy: false,
     execution: null,
+    voice: { active: false, pending: null, agent: null, transcript: [] },
   };
 }
 
@@ -243,6 +247,12 @@ const proposalsEl = document.getElementById("proposals");
 const meetingStatusEl = document.getElementById("meetingStatus");
 const proposalCountEl = document.getElementById("proposalCount");
 const autonomyToggle = document.getElementById("autonomyToggle");
+const voiceJumpBtn = document.getElementById("voiceJumpBtn");
+
+const voiceUI = initVoicePanel({
+  agents: AGENT_ORDER.map((id) => ({ id, label: AGENTS[id].label, role: AGENTS[id].role, color: AGENTS[id].color })),
+});
+if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
 
 /* ---------- Utilidades ---------- */
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -2955,7 +2965,14 @@ function drawOverlay(c, st, t, nowEpoch) {
   const ax = x - 34;
   const chatter = serverState.chatter && serverState.chatter[st.id];
   const chatterActive = chatter && chatter.until > nowEpoch && st.mode !== "conference";
-  const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : chatter && chatter.context === "office" ? "office" : "chat";
+  const chatterTone =
+    chatter && chatter.context === "meeting"
+      ? "meeting"
+      : chatter && chatter.context === "office"
+        ? "office"
+        : chatter && chatter.context === "voice"
+          ? "voice"
+          : "chat";
 
   if (session) {
     const bubbleVisible = session.bubble && (session.bubbleUntil === 0 || session.bubbleUntil > nowEpoch);
@@ -3973,12 +3990,14 @@ function renderUI() {
   renderAgentDetail();
   renderChatterControl();
   renderMeetingUI();
+  voiceUI.update(serverState);
   updateConnection();
 }
 
 /* ---------- Eventos en vivo ---------- */
 function onLiveEvent(ev) {
   if (!ev || !ev.kind) return;
+  voiceUI.handleEvent(ev);
 
   if (ev.kind === "reset") {
     pulses = [];

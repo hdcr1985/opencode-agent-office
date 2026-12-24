@@ -10,6 +10,7 @@ import { createSimulation } from "./sim.js";
 import { drawMonitorScreen } from "./textures.js";
 import { getAgentProfile } from "../agents-data.js";
 import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_THEMES, OFFICE_PLANTS, OFFICE_ARTS, OFFICE_TOYS } from "../office-style.mjs";
+import { initVoicePanel } from "../voice-client.mjs";
 
 const FEED_ICONS = {
   tool: "▶",
@@ -22,6 +23,7 @@ const FEED_ICONS = {
   leave: "−",
   say: "💬",
   chat: "💬",
+  voice: "🎙",
   meeting: "📋",
   proposal: "💡",
   office: "🎨",
@@ -56,6 +58,12 @@ const proposalsEl = document.getElementById("proposals");
 const meetingStatusEl = document.getElementById("meetingStatus");
 const proposalCountEl = document.getElementById("proposalCount");
 const autonomyToggle = document.getElementById("autonomyToggle");
+const voiceJumpBtn = document.getElementById("voiceJumpBtn");
+
+const voiceUI = initVoicePanel({
+  agents: AGENT_ORDER.map((id) => ({ id, label: AGENTS[id].label, role: AGENTS[id].role, color: AGENTS[id].color })),
+});
+if (voiceJumpBtn) voiceJumpBtn.addEventListener("click", () => voiceUI.focus());
 
 /* ---------- Estado cliente ---------- */
 function emptyProject() {
@@ -78,6 +86,7 @@ function emptyProject() {
     officeCustomizing: false,
     autonomy: false,
     execution: null,
+    voice: { active: false, pending: null, agent: null, transcript: [] },
   };
 }
 
@@ -371,7 +380,14 @@ function updateRigVisuals(tSec, tMs, nowPerf, dt, grouped) {
     // burbuja
     const chatter = serverState.chatter && serverState.chatter[rig.id];
     const chatterActive = chatter && chatter.until > nowEpoch;
-    const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : chatter && chatter.context === "office" ? "office" : "chat";
+    const chatterTone =
+      chatter && chatter.context === "meeting"
+        ? "meeting"
+        : chatter && chatter.context === "office"
+          ? "office"
+          : chatter && chatter.context === "voice"
+            ? "voice"
+            : "chat";
     const chatterKey = `chat:${chatterTone}:${chatter ? chatter.text : ""}`;
     let mode = "hidden";
     let text = "";
@@ -1271,12 +1287,14 @@ function renderUI() {
   renderAgentDetail();
   renderChatterControl();
   renderMeetingUI();
+  voiceUI.update(serverState);
   updateConnection();
 }
 
 /* ---------- Eventos en vivo ---------- */
 function onLiveEvent(ev) {
   if (!ev || !ev.kind) return;
+  voiceUI.handleEvent(ev);
   if (ev.kind === "reset") {
     clearPulses();
     return;

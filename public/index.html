@@ -21,6 +21,7 @@
           <span id="connPill" class="pill pill--off"><span class="dot"></span><span id="connText">Conectando…</span></span>
           <a class="btn btn--accent" href="/3d">✦ Vista 3D</a>
           <button id="meetingBtn" class="btn btn--meeting" type="button" title="Convocar a reunión en la sala de conferencias">📋 Reunión</button>
+          <button id="voiceJumpBtn" class="btn btn--voice" type="button" title="Hablar con los agentes por voz">🎙 Voz</button>
           <button id="demoBtn" class="btn btn--primary" type="button">▶ Ver demo</button>
           <button id="resetBtn" class="btn" type="button">Limpiar</button>
         </div>
@@ -54,6 +55,31 @@
           </section>
 
           <section id="agentDetail" class="panel agent-detail" hidden aria-live="polite"></section>
+
+          <section id="voicePanel" class="panel panel--voice" aria-label="Reunión por voz">
+            <div class="panel-head">
+              <h2>Reunión por voz</h2>
+              <span id="voiceStatus" class="muted">En espera</span>
+            </div>
+            <div class="voice-controls">
+              <select id="voiceAgent" class="mini-select" title="Agente que responde por voz"></select>
+              <label class="voice-tts" title="Leer las respuestas en voz alta con la voz del navegador">
+                <input type="checkbox" id="voiceTts" checked />
+                <span>🔊 Leer respuestas</span>
+              </label>
+            </div>
+            <div class="voice-actions">
+              <button id="voiceMicBtn" class="btn btn--voice" type="button" title="Hablar por micrófono">🎙 Hablar</button>
+              <button id="voiceStopBtn" class="btn" type="button" title="Interrumpir la respuesta en curso" disabled>■ Detener</button>
+              <button id="voiceNewBtn" class="btn" type="button" title="Empezar una conversación nueva">Nueva</button>
+            </div>
+            <p id="voiceHint" class="voice-hint" aria-live="polite"></p>
+            <ol id="voiceTranscript" class="voice-transcript" aria-live="polite"></ol>
+            <form id="voiceForm" class="voice-form">
+              <input id="voiceInput" type="text" placeholder="O escribe tu mensaje…" autocomplete="off" maxlength="800" />
+              <button id="voiceSendBtn" class="btn" type="submit">Enviar</button>
+            </form>
+          </section>
 
           <section class="panel panel--proposals">
             <div class="panel-head">

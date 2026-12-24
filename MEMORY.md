@@ -14,7 +14,7 @@ registra arquitectura, decisiones, estado e historial.
 - **Nombre**: OpenCode Agent Office (`opencode-agent-office`).
 - **Repositorio**: <https://github.com/hdcr1985/opencode-agent-office> (rama `main`).
 - **Ruta local**: `C:\xampp\htdocs\opencode-agent-office`.
-- **Versión actual**: `0.4.0`.
+- **Versión actual**: `0.5.0`.
 - **Stack**:
   - Plugin OpenCode V2 en TypeScript (`index.ts`, dependencia `@opencode/plugin ^2.5.1`).
   - Servidor local en Node.js ESM sin dependencias externas (`server.mjs`, Node 18+).
@@ -22,7 +22,7 @@ registra arquitectura, decisiones, estado e historial.
   - Oficina 3D con Three.js r188 servido localmente (`public3d/`, vendor propio, sin CDN).
   - Sin build step ni framework de frontend.
 - **Idioma**: interfaz, README, memoria y diálogos en español (Venezuela para
-  charlas/reuniones/personalización).
+  charlas, reuniones, personalización y respuestas por voz).
 
 ## Estado actual (resumen)
 
@@ -37,7 +37,13 @@ registra arquitectura, decisiones, estado e historial.
 - `data/offices.json`: las 8 oficinas de VerifyCode2.0 personalizadas por IA.
 - `data/proposals.json`: ~40 propuestas reales de VerifyCode2.0 (se muestran
   hasta 24 en `/api/state` y 8 tarjetas en el panel).
-- Último commit subido: `550a52b` (v0.4.0).
+- **Reunión por voz** (v0.5.0): panel en 2D/3D con micrófono (Web Speech API del
+  navegador) + agente real de OpenCode + respuesta hablada (`speechSynthesis`).
+  La conversación vive en memoria del servidor (se borra con `Limpiar` o
+  reinicio); en VerifyCode2.0 se probó con `orchestrator` y
+  `security-specialist` y se dejó la conversación reiniciada.
+- Último commit subido: `550a52b` (v0.4.0); la v0.5.0 se sube en el commit de
+  esta versión.
 
 ## Arquitectura
 
@@ -50,18 +56,18 @@ OpenCode V2 (proyecto X)
         └─ POST http://127.0.0.1:4599/event
 
 opencode-agent-office/server.mjs
-  ├─ estado en memoria por proyecto (sesiones, feed, reunión, ejecución)
+  ├─ estado en memoria por proyecto (sesiones, feed, reunión, ejecución, voz)
   ├─ persistencia en data/*.json (ignorado por git)
   ├─ SSE /events → 2D y 3D
   ├─ estáticos: / → public/, /3d → public3d/
   ├─ API local de OpenCode (según `opencode service status` + service.json):
   │     · /api/session, /api/session/{id}/generate  → charlas, reuniones, estilos
-  │     · /api/session + /prompt + GET /api/session/{id} + /message → ejecución real
-  │     · /api/session/{id}/interrupt → detener ejecución
+  │     · /api/session + /prompt + GET /api/session/{id} + /message → ejecución real y voz
+  │     · /api/session/{id}/interrupt → detener ejecución o respuesta por voz
   └─ investigación read-only del directorio del proyecto (archivos, README,
         package.json, git, TODO/FIXME, actividad reciente)
 
-public/    (2D)  app.js, agents-data.js, office-style.mjs, assets/, index.html, style.css
+public/    (2D)  app.js, agents-data.js, office-style.mjs, voice-client.mjs, assets/, index.html, style.css
 public3d/  (3D)  app.js, world.js, textures.js, avatars.js, sim.js, config.js, vendor/
 ```
 
@@ -77,10 +83,20 @@ public3d/  (3D)  app.js, world.js, textures.js, avatars.js, sim.js, config.js, v
   desactiva el diálogo.
 - **`server.mjs`**: estado multi-proyecto; feed (máx. 80), sesiones (máx. 120),
   propuestas (máx. 40 por proyecto, snapshot expone 24), demo, reset, ajustes,
-  charlas, reuniones, personalización de oficinas, ejecución y autonomía.
+  charlas, reuniones, personalización de oficinas, ejecución, autonomía y
+  reunión por voz (`POST /voice/message`, `/voice/cancel`, `/voice/reset`).
   Mantiene sesiones internas de IA en un workspace temporal
   (`os.tmpdir()/opencode-agent-office-chatter`) para no crear proyectos
   fantasma.
+- **`public/voice-client.mjs`**: panel de **Reunión por voz** compartido por 2D
+  y 3D. Dictado con `SpeechRecognition`/`webkitSpeechRecognition` (Chrome/Edge,
+  `es-VE` → `es-419` → `es-ES`), lectura con `speechSynthesis` (elige voz
+  española, preferencia `es-VE`), selector de agente, leer respuestas on/off,
+  botones Hablar/Detener/Nueva, transcripción con scroll y envío por texto como
+  respaldo. Habla por SSE (`voice` fases `thinking`/`reply`/`error`/`cancelled`/
+  `reset`) y lee el snapshot `voice`; al recibir `reply` lee en voz alta si está
+  activado. El estado del dictado/TTS y el agente elegido se guardan en
+  `localStorage`.
 - **`public/office-style.mjs`**: catálogo compartido (servidor y ambas vistas)
   de temas (12), plantas (6), cuadros (6) y objetos (8), con
   `resolveOfficeStyle`, `officeStyleColor`, `describeOfficeStyle` y emojis.
@@ -125,14 +141,17 @@ Todo lo persistente vive en `data/` (en `.gitignore`):
 
 En memoria (se pierde al reiniciar el servidor): feed, sesiones activas, mapa
 de sesiones, reunión en curso, cola de guiones de charla (`chatterState`), cola
-de líneas de reunión, ejecución activa (`activeExecution`), timer de autonomía.
+de líneas de reunión, ejecución activa (`activeExecution`), timer de autonomía y
+la conversación por voz (`project.voice`: `transcript`, `sessions` por agente,
+`pending`). El snapshot expone `voice` con las últimas 30 líneas.
 Al arrancar: proyectos y propuestas se hidratan; propuestas `en_curso` vuelven a
 `propuesta` con nota de interrupción; las sesiones se repueblan con los eventos
 del plugin.
 
-`Limpiar`/reset vacía sesiones, feed, reunión, charla y ejecución activa, pero
-**conserva** propuestas, estilos de oficina y ajustes; fija `lastMeetingAt` y el
-próximo auto-inicio de autonomía con un enfriamiento (4 min / 15 s).
+`Limpiar`/reset vacía sesiones, feed, reunión, charla, conversación por voz y
+ejecución activa, pero **conserva** propuestas, estilos de oficina y ajustes;
+fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
+(4 min / 15 s).
 
 ## Flujos
 
@@ -177,6 +196,41 @@ próximo auto-inicio de autonomía con un enfriamiento (4 min / 15 s).
   (`world.applyOfficeStyles`, tira de acento del escritorio y `setDeskToy`).
   Auto desde el cliente a los ~25 s de abrir la vista si faltan estilos y el
   modo no es `off`.
+- **Reunión por voz**:
+  1. En 2D/3D, el panel **Reunión por voz** (o el botón **🎙 Voz** de la barra
+     superior) permite elegir agente y pulsar **🎙 Hablar**; el dictado del
+     navegador pasa a `POST /voice/message { projectId, text, agent }` (o se
+     escribe el mensaje en el campo y se pulsa **Enviar**).
+  2. El servidor valida proyecto/directorio/OpenCode, rechaza si ya hay una
+     respuesta pendiente (409), resuelve el agente con `resolveExecutionAgent`
+     (dueño si existe `.opencode/agents/<id>.md`, si no `orchestrator`, si no
+     `build`), agrega el mensaje del usuario al `transcript` y emite SSE
+     `voice/thinking` (el snapshot ya trae `pending`).
+  3. `runVoiceTurn` crea o reutiliza una sesión real de OpenCode por agente
+     (`title: "Reunión por voz · <proyecto>"`, `agent`, `location.directory`,
+     `metadata.agentOfficeVoice`, permisos `allow`) y envía el prompt de
+     `buildVoicePrompt` (contexto de reunión activa, propuestas pendientes y,
+     si la sesión es nueva para ese agente, el historial previo de la voz). Las
+     respuestas deben ser breves (≤ 70 palabras), en español de Venezuela, sin
+     markdown/emojis y con guardrails (sin commit/push, sin secretos, sin
+     cambios no pedidos).
+  4. Polling cada 1.5 s a `GET /api/session/{id}`; como `outcome` puede ser el
+     del turno anterior, se espera a que `outcome` sea terminal **y**
+     `time.idle` haya avanzado respecto al valor previo al prompt. Al terminar
+     se lee el último texto `assistant` de `/message` (máx. 700 caracteres).
+  5. La respuesta se guarda en `transcript`, se publica en feed (🎙) y burbuja
+     (`context: "voice"`, 15 s, texto recortado a 160 para la burbuja) y se
+     emite SSE `voice/reply` con el texto completo (el cliente lo lee en voz
+     alta). `voice/error` guarda el error, lo muestra en panel/feed y olvida la
+     sesión de ese agente para reintentar con una nueva.
+  6. `POST /voice/cancel` interrumpe la sesión pendiente y emite
+     `voice/cancelled`; `POST /voice/reset` interrumpe, borra el `transcript` y
+     las sesiones de voz del proyecto, y emite `voice/reset`. `Limpiar` hace lo
+     mismo. Mientras hay una voz pendiente, `maybeAutoExecute` y el intervalo de
+     autonomía no lanzan propuestas.
+  7. TTS y dictado son del navegador; el servidor no sintetiza ni transcribe
+     audio. Los modelos de voz nativos de OpenCode
+     (`/api/experimental/voice/models`) estaban todos `available: false`.
 - **Ejecución de propuestas**:
   1. `POST /proposals/execute {projectId, proposalId}` (botón **▶ Ejecutar
      mejora**) o autonomía.
@@ -261,16 +315,32 @@ próximo auto-inicio de autonomía con un enfriamiento (4 min / 15 s).
     `package.json` usa `"type": "module"` para que Node importe
     `public/office-style.mjs`.
 13. **Sincronización con VerifyCode2.0**: este repositorio es la copia
-    distribuible completa (plugin + servidor + oficina) y se mantiene al día
-    con VerifyCode2.0: `index.ts` ↔ `.opencode/plugins/agent-office/index.ts`;
-    `server.mjs` ↔ `tools/agent-office/server.mjs`; `public/` y `public3d/` ↔
-    `tools/agent-office/public*/`. Los datos (`data/`) e `install-plugin.mjs`
-    (instalador `--all` específico de VerifyCode) son propios de cada entorno.
-    El plugin se propaga a los proyectos con `node install.mjs --all`; el
-    servidor activo corre desde este repositorio.
+    distribuible completa (plugin + servidor + oficina). El plugin se propaga a
+    los proyectos con `node install.mjs --all` y en VerifyCode2.0 debe ser
+    idéntico a `.opencode/plugins/agent-office/index.ts`. El servidor y las
+    vistas se ejecutan desde este repositorio; la copia antigua en
+    `VerifyCode2.0/tools/agent-office/` está obsoleta y no se usa. Los datos
+    (`data/`) son propios de cada entorno.
 14. **Memoria del desarrollo**: este `MEMORY.md` + `README.md` + historial de
     git. No existe memoria semántica de conversaciones en la app: las reuniones
-    usan investigación actual + títulos previos, no transcripciones viejas.
+    usan investigación actual + títulos previos, no transcripciones viejas; la
+    conversación por voz vive en memoria del servidor solo mientras dura la
+    reunión.
+15. **Reunión por voz**: se usan las APIs del navegador (dictado con
+    `SpeechRecognition`/`webkitSpeechRecognition` y lectura con
+    `speechSynthesis`) en vez de exigir credenciales de un proveedor de voz
+    externo. La API experimental de voz de OpenCode
+    (`/api/experimental/voice/models`) devolvió todos los modelos
+    `available: false` en este entorno. El mensaje se envía a una sesión real de
+    OpenCode en el proyecto, con un agente por turno y sesión reutilizada por
+    agente para mantener contexto y abaratar; al cambiar de agente se incluye el
+    historial de voz como contexto en la sesión nueva. Se detecta el fin del
+    turno con `time.idle` nuevo (no solo con `outcome`, que puede ser el del
+    turno anterior) y se pide respuesta corta sin markdown/emojis para que suene
+    natural en voz alta. El dictado de Chrome/Edge puede usar internet; la voz
+    de respuesta es local. No se lee automáticamente cada evento `say` de otros
+    agentes para evitar voces duplicadas; solo se lee la respuesta del agente
+    elegido.
 
 ## Historial de versiones
 
@@ -327,6 +397,27 @@ próximo auto-inicio de autonomía con un enfriamiento (4 min / 15 s).
   `autonomy`, `execution`; normalización de propuestas `en_curso` al reiniciar.
 - README actualizado y versión 0.4.0.
 
+### v0.5.0 — (2026-12-23, commit de esta versión) — Reunión por voz
+- **Panel «Reunión por voz»** en 2D y 3D (y botón **🎙 Voz** en la barra
+  superior): selector de agente, botón **🎙 Hablar** (dictado del navegador),
+  **■ Detener**, **Nueva**, casilla **🔊 Leer respuestas**, transcripción con
+  scroll y formulario de texto como respaldo. Lógica compartida en
+  `public/voice-client.mjs`; estilos en ambos CSS; tono visual `voice` para
+  burbujas 2D/3D y entrada de feed 🎙.
+- **Servidor**: `POST /voice/message`, `/voice/cancel`, `/voice/reset`; estado
+  `project.voice` en memoria; prompt con contexto de reunión/propuestas e
+  historial; sesión real de OpenCode por agente con permisos `allow` y
+  guardrails; polling con `time.idle` para evitar el `outcome` obsoleto al
+  reutilizar sesión; timeout 3 min; sesión descartada al fallar; integración
+  con snapshot (`voice`), SSE (`kind: "voice"`), feed, burbuja `context:
+  "voice"` de 15 s y bloqueo de la autonomía mientras hay una respuesta
+  pendiente. `Limpiar` interrumpe y borra la conversación.
+- **API de voz de OpenCode**: se comprobó que
+  `/api/experimental/voice/models` existe pero todos los modelos están
+  `available: false`; se usó dictado + TTS del navegador.
+- README actualizado (sección de uso, API, privacidad, estructura, problemas y
+  sincronización con VerifyCode2.0) y versión `0.5.0`.
+
 ### Documentación — memoria del proyecto
 - Se agrega `MEMORY.md` (este archivo) con arquitectura, datos, flujos,
   decisiones e historial.
@@ -344,13 +435,36 @@ próximo auto-inicio de autonomía con un enfriamiento (4 min / 15 s).
 - Capturas en Chrome headless (2D y 3D) sin errores de consola: oficinas
   personalizadas, sala, reunión, panel de propuestas con botón Ejecutar,
   autonomía, ficha con «Su oficina».
+- Reunión por voz probada por API contra VerifyCode2.0 con OpenCode real:
+  primer turno con `orchestrator` ~20 s (respuesta en español de Venezuela),
+  segundo turno reutilizando sesión ~4 s (sin falso positivo por `outcome`
+  previo), cambio a `security-specialist` con sesión nueva e historial previo
+  ~8 s, `POST /voice/cancel` interrumpió sin agregar respuesta y
+  `POST /voice/reset` dejó `voice` vacío. `node --check` sobre `server.mjs`,
+  `public/voice-client.mjs`, `public/app.js` y `public3d/app.js`.
+- UI 2D probada en Chrome headless vía CDP: panel visible con los 8 agentes,
+  envío por texto, estado «Pensando…» con botones/entrada deshabilitados,
+  respuesta real en la conversación, «Nueva» limpia el historial; sin errores
+  de consola ni excepciones. La vista 3D carga el panel y el cliente de voz sin
+  errores de consola. En ese Chrome `SpeechRecognition` está disponible y las
+  voces españolas instaladas eran `es-ES` (Helena, Laura, Pablo). La
+  conversación de prueba se reinició al final (quedan respuestas en el feed).
 
 ## Limitaciones conocidas y próximos pasos posibles
 
 - **Sin memoria semántica**: no se guardan transcripciones de reuniones ni
   decisiones para futuras charlas/reuniones; solo propuestas, estilos y
-  ajustes. Se podría agregar `data/memory.json` o un `MEMORY.md` de la oficina
-  que se actualice al cerrar reuniones/ejecuciones y se use como contexto.
+  ajustes. La conversación por voz también vive solo en memoria del servidor.
+  Se podría agregar `data/memory.json` o un `MEMORY.md` de la oficina que se
+  actualice al cerrar reuniones/ejecuciones y se use como contexto.
+- **Reunión por voz**: el dictado necesita Chrome o Edge (Web Speech API) y,
+  en esos navegadores, internet; en otros navegadores solo queda el texto. La
+  voz de respuesta depende de las voces instaladas en el sistema/navegador
+  (se prefiere `es-VE`, luego `es-419`/`es-ES`). Es push-to-talk de un turno a
+  la vez (no full-duplex ni wake word); cada turno consume tokens de OpenCode y
+  crea/reutiliza sesiones reales en el proyecto; los modelos de voz nativos de
+  OpenCode no estaban disponibles en este entorno; el historial de voz no se
+  persiste en `data/`.
 - **Feed y sesiones en memoria**: se pierden al reiniciar el servidor.
 - **Ejecución**: requiere el servicio de OpenCode activo y consume tokens;
   permisos `allow` implican riesgo si el proyecto no tiene buenos contratos;

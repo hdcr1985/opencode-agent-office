@@ -57,6 +57,15 @@ const EXECUTION_TIMEOUT_MS = 25 * 60_000
 const AUTO_EXECUTION_DELAY_MS = 15_000
 const OFFICE_AI_TIMEOUT_MS = 90_000
 
+// Reunión por voz con los agentes (micrófono del navegador + sesión real de OpenCode)
+const VOICE_POLL_MS = 1500
+const VOICE_TIMEOUT_MS = 3 * 60_000
+const VOICE_MAX_INPUT = 800
+const VOICE_MAX_REPLY = 700
+const VOICE_BUBBLE_CHARS = 160
+const VOICE_TRANSCRIPT_MAX = 120
+const VOICE_BUBBLE_MS = 15_000
+
 const AGENT_ORDER = [
   "orchestrator",
   "module-architect",
@@ -250,6 +259,16 @@ function loadOfficeStyles() {
 }
 
 /* ---------- Proyectos ---------- */
+function createVoiceState() {
+  return {
+    seq: 0,
+    transcript: [],
+    sessions: {},
+    pending: null,
+    lastAgent: null,
+  }
+}
+
 function createProject(id, data = {}) {
   const t = now()
   const savedProposals = proposalsByProject[id]
@@ -274,6 +293,7 @@ function createProject(id, data = {}) {
     officeStyles: savedStyles && typeof savedStyles === "object" && !Array.isArray(savedStyles) ? { ...savedStyles } : {},
     officeCustomizing: false,
     activeExecution: null,
+    voice: createVoiceState(),
     nextAutoExecuteAt: 0,
     demo: { running: false, token: 0, timers: [] },
   }
@@ -389,6 +409,18 @@ function meetingSnapshot(meeting, t) {
   }
 }
 
+function voiceSnapshot(voice) {
+  const state = voice || createVoiceState()
+  return {
+    active: Boolean(state.pending || state.transcript.length),
+    pending: state.pending
+      ? { agent: state.pending.agent, text: state.pending.text, startedAt: state.pending.startedAt }
+      : null,
+    agent: state.lastAgent || null,
+    transcript: state.transcript.slice(-30).map((line) => ({ ...line })),
+  }
+}
+
 function projectSnapshot(project) {
   const t = now()
   return {
@@ -415,6 +447,7 @@ function projectSnapshot(project) {
     officeCustomizing: Boolean(project.officeCustomizing),
     autonomy: getAutonomy(project.id),
     execution: project.activeExecution ? { ...project.activeExecution } : null,
+    voice: voiceSnapshot(project.voice),
   }
 }
 
@@ -694,6 +727,9 @@ function resetProject(project) {
   }
   // si había una mejora ejecutándose, se interrumpe y vuelve a quedar pendiente
   cancelActiveExecution(project, { silent: true })
+  // y si había una respuesta por voz en curso, se interrumpe y se olvida la charla
+  interruptVoicePending(project)
+  project.voice = createVoiceState()
   for (const proposal of project.proposals) {
     if (proposal.status === "en_curso") {
       proposal.status = "propuesta"
@@ -2383,6 +2419,7 @@ function maybeAutoExecute(project) {
   if (!getAutonomy(project.id)) return
   if (project.activeExecution) return
   if (project.meeting && project.meeting.active) return
+  if (project.voice && project.voice.pending) return
   if (now() < (project.nextAutoExecuteAt || 0)) return
   const priorityRank = { alta: 0, media: 1, baja: 2 }
   const candidates = project.proposals
@@ -2405,6 +2442,7 @@ function maybeAutoExecute(project) {
 function scheduleAutoExecution(project) {
   if (!getAutonomy(project.id) || project.activeExecution) return
   if (project.meeting && project.meeting.active) return
+  if (project.voice && project.voice.pending) return
   if (project.autoExecTimer) clearTimeout(project.autoExecTimer)
   const wait = Math.max(1200, (project.nextAutoExecuteAt || 0) - now() + 500)
   project.autoExecTimer = setTimeout(() => {
@@ -2416,11 +2454,240 @@ function scheduleAutoExecution(project) {
 
 setInterval(() => {
   for (const project of projects.values()) {
-    if (getAutonomy(project.id) && !project.activeExecution && !(project.meeting && project.meeting.active)) {
+    if (
+      getAutonomy(project.id) &&
+      !project.activeExecution &&
+      !(project.meeting && project.meeting.active) &&
+      !(project.voice && project.voice.pending)
+    ) {
       maybeAutoExecute(project)
     }
   }
 }, 25_000).unref?.()
+
+/* ---------- Reunión por voz con los agentes ---------- */
+function interruptVoicePending(project) {
+  const pending = project.voice?.pending || null
+  if (project.voice) project.voice.pending = null
+  if (pending?.sessionID) {
+    void opencodeRequest("POST", `/api/session/${encodeURIComponent(pending.sessionID)}/interrupt`, {}, 15_000).catch(() => {})
+  }
+  return pending
+}
+
+function parseVoiceReply(messages, maxLen = VOICE_MAX_REPLY) {
+  const list = Array.isArray(messages) ? messages : []
+  for (const item of list) {
+    if (!item || item.type !== "assistant") continue
+    const parts = Array.isArray(item.content) ? item.content : []
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i]
+      if (part && part.type === "text" && typeof part.text === "string" && part.text.trim()) {
+        const clean = cleanMeetingText(part.text, maxLen)
+        if (clean) return clean
+      }
+    }
+  }
+  return ""
+}
+
+function formatVoiceHistory(transcript, skipId) {
+  const lines = []
+  for (const entry of transcript || []) {
+    if (!entry || entry.id === skipId) continue
+    const body = cleanMeetingText(entry.text, 220)
+    if (!body) continue
+    if (entry.role === "user") lines.push(`- Dueño: ${body}`)
+    else lines.push(`- ${AGENT_LABELS[entry.agent] || entry.agent}: ${body}`)
+  }
+  return lines.slice(-10)
+}
+
+function buildVoicePrompt(project, agent, userText, { fresh = false, history = [] } = {}) {
+  const label = AGENT_LABELS[agent] || agent
+  const role = AGENT_ROLES[agent] || agentShortName(agent) || "agente"
+  const lines = []
+  if (fresh) {
+    lines.push(
+      `Estás en una reunión por voz con el dueño del proyecto "${project.project}" (directorio: ${project.directory || "desconocido"}).`,
+      `Participas como ${label} (${agent}, ${role}) del equipo de la oficina.`,
+      `El dueño te habla por micrófono y tu respuesta se leerá en voz alta con síntesis de voz.`,
+    )
+    const meeting = project.meeting
+    if (meeting && meeting.active) {
+      lines.push(`Hay una reunión de equipo en curso${meeting.topic ? ` sobre: ${meeting.topic}` : ""}.`)
+    }
+    const pendingProposals = project.proposals
+      .filter((proposal) => proposal.status === "propuesta")
+      .slice(0, 5)
+      .map((proposal) => `- ${proposal.title}${proposal.area ? ` (${proposal.area})` : ""}`)
+    if (pendingProposals.length) lines.push(``, `Propuestas de mejora pendientes:`, ...pendingProposals)
+    if (history.length) lines.push(``, `Conversación previa de esta reunión:`, ...history)
+    lines.push(``)
+  }
+  lines.push(
+    `Mensaje del dueño (por voz): ${userText}`,
+    ``,
+    `Responde directamente como ${label}, en español de Venezuela, cercano y natural (puedes usar "epale", "chévere", "fino", "pana", "a cuadrar" con moderación).`,
+    `La respuesta se escuchará en voz alta: máximo 3 frases o 70 palabras, sin markdown, listas, código ni emojis.`,
+    `Si necesitas revisar algo del proyecto, usa tus herramientas primero y luego contesta. No hagas commit ni push, no toques secretos y no cambies archivos que el dueño no te haya pedido.`,
+  )
+  return lines.join("\n")
+}
+
+async function runVoiceTurn(project, voice, pending) {
+  const agent = pending.agent
+  let sessionID = voice.sessions[agent] || null
+  let reply = ""
+  let errorMessage = ""
+  try {
+    if (!resolveOpencodeService(false).url) throw new Error("OpenCode no está disponible")
+    let fresh = !sessionID
+    let beforeIdle = 0
+    if (!sessionID) {
+      const create = await opencodeRequest(
+        "POST",
+        "/api/session",
+        {
+          title: `Reunión por voz · ${project.project}`.slice(0, 90),
+          agent,
+          location: { directory: project.directory },
+          metadata: { agentOfficeVoice: true },
+          permissions: [{ action: "*", resource: "*", effect: "allow" }],
+        },
+        30_000,
+      )
+      const info = create?.data || create
+      const newId = info?.id
+      if (!newId) throw new Error("OpenCode no devolvió la sesión de voz")
+      if (voice !== project.voice || voice.pending !== pending) {
+        // se canceló mientras se creaba la sesión: no dejarla huérfana
+        void opencodeRequest("DELETE", `/api/session/${encodeURIComponent(newId)}`, undefined, 15_000).catch(() => {})
+        return
+      }
+      sessionID = newId
+      voice.sessions[agent] = sessionID
+      pending.sessionID = sessionID
+    } else {
+      pending.sessionID = sessionID
+      try {
+        const currentRes = await opencodeRequest("GET", `/api/session/${encodeURIComponent(sessionID)}`, undefined, 20_000)
+        const current = currentRes?.data || currentRes
+        beforeIdle = Number(current?.time?.idle) || 0
+      } catch {
+        beforeIdle = 0
+      }
+    }
+    if (voice !== project.voice || voice.pending !== pending) return
+    const history = fresh ? formatVoiceHistory(voice.transcript, pending.entryId) : []
+    const prompt = buildVoicePrompt(project, agent, pending.text, { fresh, history })
+    await opencodeRequest("POST", `/api/session/${encodeURIComponent(sessionID)}/prompt`, { text: prompt }, 30_000)
+
+    const started = now()
+    let done = false
+    while (now() - started < VOICE_TIMEOUT_MS) {
+      await sleep(VOICE_POLL_MS)
+      if (voice !== project.voice || voice.pending !== pending) return
+      try {
+        const res = await opencodeRequest("GET", `/api/session/${encodeURIComponent(sessionID)}`, undefined, 20_000)
+        const current = res?.data || res
+        // el outcome puede venir del turno anterior; time.idle cambia cuando termina el turno nuevo
+        const idle = Number(current?.time?.idle) || 0
+        const outcome = current?.outcome
+        if (["succeeded", "failed", "interrupted"].includes(outcome) && idle > beforeIdle) {
+          done = true
+          if (outcome === "succeeded") {
+            const messages = await fetchSessionMessages(sessionID)
+            reply = parseVoiceReply(messages, VOICE_MAX_REPLY)
+            if (!reply) errorMessage = "El agente terminó sin responder con texto."
+          } else if (outcome === "interrupted") {
+            errorMessage = "La respuesta fue interrumpida."
+          } else {
+            errorMessage = "OpenCode marcó la respuesta como fallida."
+          }
+          break
+        }
+      } catch {
+        /* reintenta en la próxima vuelta */
+      }
+    }
+    if (!done) {
+      try {
+        await opencodeRequest("POST", `/api/session/${encodeURIComponent(sessionID)}/interrupt`, {}, 15_000)
+      } catch {
+        /* ignore */
+      }
+      errorMessage = "El agente tardó demasiado en responder."
+    }
+  } catch (error) {
+    errorMessage = error?.message || "Error hablando con el agente"
+  }
+  if (voice !== project.voice || voice.pending !== pending) return
+  voice.pending = null
+  const t = now()
+  if (reply) {
+    voice.seq += 1
+    voice.transcript.push({ id: voice.seq, role: "agent", agent, text: reply, t })
+    if (voice.transcript.length > VOICE_TRANSCRIPT_MAX) voice.transcript.splice(0, voice.transcript.length - VOICE_TRANSCRIPT_MAX)
+    voice.lastAgent = agent
+    project.chatter[agent] = { text: cleanMeetingText(reply, VOICE_BUBBLE_CHARS), until: t + VOICE_BUBBLE_MS, context: "voice" }
+    pushFeed(project, agent, `“${reply}”`, "voice", null)
+    project.updatedAt = t
+    broadcast({ kind: "voice", phase: "reply", projectId: project.id, project: project.project, agent, text: reply, sessionID, t })
+  } else {
+    errorMessage = errorMessage || "No pudo responder."
+    // si la sesión falló, el próximo intento arranca una conversación nueva con ese agente
+    if (sessionID) delete voice.sessions[agent]
+    pushFeed(project, agent, `No pudo responder en la reunión por voz: ${errorMessage}`, "error", null)
+    project.updatedAt = t
+    broadcast({ kind: "voice", phase: "error", projectId: project.id, project: project.project, agent, error: errorMessage, sessionID, t })
+  }
+  scheduleAutoExecution(project)
+}
+
+function startVoiceMessage(project, rawText, requestedAgent) {
+  const userText = typeof rawText === "string" ? rawText.replace(/\s+/g, " ").trim().slice(0, VOICE_MAX_INPUT) : ""
+  if (!userText) return { ok: false, status: 400, error: "Escribe o dicta un mensaje para el equipo" }
+  if (!project.directory) return { ok: false, status: 400, error: "El proyecto no tiene directorio asociado" }
+  try {
+    if (!fs.statSync(project.directory).isDirectory()) throw new Error("no dir")
+  } catch {
+    return { ok: false, status: 400, error: "El directorio del proyecto no existe" }
+  }
+  if (!resolveOpencodeService(false).url) return { ok: false, status: 503, error: "OpenCode no está disponible" }
+  const voice = project.voice || (project.voice = createVoiceState())
+  if (voice.pending) return { ok: false, status: 409, error: "El agente todavía está respondiendo; espera o pulsa Detener" }
+  const agent = resolveExecutionAgent(project, agentId(requestedAgent) || "orchestrator")
+  const t = now()
+  voice.seq += 1
+  const entryId = voice.seq
+  voice.transcript.push({ id: entryId, role: "user", text: userText, t })
+  if (voice.transcript.length > VOICE_TRANSCRIPT_MAX) voice.transcript.splice(0, voice.transcript.length - VOICE_TRANSCRIPT_MAX)
+  const pending = { agent, text: userText, startedAt: t, sessionID: null, entryId }
+  voice.pending = pending
+  project.updatedAt = t
+  broadcast({ kind: "voice", phase: "thinking", projectId: project.id, project: project.project, agent, text: userText, t })
+  void runVoiceTurn(project, voice, pending)
+  return { ok: true, agent }
+}
+
+function cancelVoiceMessage(project) {
+  const pending = project.voice?.pending || null
+  if (!pending) return false
+  interruptVoicePending(project)
+  project.updatedAt = now()
+  pushFeed(project, pending.agent, "Detuvo la respuesta por voz", "voice", null)
+  broadcast({ kind: "voice", phase: "cancelled", projectId: project.id, project: project.project, agent: pending.agent })
+  return true
+}
+
+function resetVoiceConversation(project) {
+  const pending = interruptVoicePending(project)
+  project.voice = createVoiceState()
+  project.chatter = Object.fromEntries(Object.entries(project.chatter || {}).filter(([, value]) => !value || value.context !== "voice"))
+  project.updatedAt = now()
+  broadcast({ kind: "voice", phase: "reset", projectId: project.id, project: project.project, agent: pending?.agent || null })
+}
 
 /* ---------- HTTP ---------- */
 function sendJson(res, status, body) {
@@ -2643,6 +2910,34 @@ const server = http.createServer(async (req, res) => {
       if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
       const stopped = cancelActiveExecution(project)
       return sendJson(res, 200, { ok: true, stopped })
+    }
+
+    if (req.method === "POST" && pathname === "/voice/message") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const result = startVoiceMessage(project, body.text, body.agent)
+      if (!result.ok) return sendJson(res, result.status || 400, { ok: false, error: result.error })
+      return sendJson(res, 202, { ok: true, agent: result.agent })
+    }
+
+    if (req.method === "POST" && pathname === "/voice/cancel") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const cancelled = cancelVoiceMessage(project)
+      return sendJson(res, 200, { ok: true, cancelled })
+    }
+
+    if (req.method === "POST" && pathname === "/voice/reset") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      resetVoiceConversation(project)
+      return sendJson(res, 200, { ok: true })
     }
 
     if (req.method === "POST" && pathname === "/chatter") {
