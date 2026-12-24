@@ -50,8 +50,8 @@ registra arquitectura, decisiones, estado e historial.
   `orchestrator`, `security-specialist` y `backend-specialist` y se dejó la
   conversación reiniciada. En VerifyCode2.0 puede haber una reunión de equipo
   normal automática en curso (la dispara el navegador del usuario).
-- Último commit subido: `aff97d1` y `85a91a8` (v0.5.0); la v0.6.0 se sube en
-  el commit de esta versión.
+- Último commit subido: `a692367` (v0.6.0), más el ajuste de documentación
+  posterior.
 
 ## Arquitectura
 
@@ -491,7 +491,7 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
 - README actualizado (sección de uso, API, privacidad, estructura, problemas y
   sincronización con VerifyCode2.0) y versión `0.5.0`.
 
-### v0.6.0 — (2026-12-23, commit de esta versión) — Reunión por voz en la sala
+### v0.6.0 — `a692367` (2026-12-23) — Reunión por voz en la sala
 - **Agentes a la sala**: `POST /voice/meeting/start` y `/voice/meeting/end`;
   `voice.meeting` (attendees libres, startedAt, lastActivityAt), botón
   **Terminar**, cierre automático tras 4 min de inactividad, bloqueo de
