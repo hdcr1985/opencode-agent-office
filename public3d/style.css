@@ -1317,3 +1317,208 @@ a.btn {
     display: none;
   }
 }
+
+/* ---------- Personalización de oficinas y ejecución de mejoras ---------- */
+.autonomy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.35);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.autonomy-row input {
+  accent-color: #fb923c;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  cursor: pointer;
+}
+
+.autonomy-row.is-on {
+  border-color: rgba(251, 146, 60, 0.45);
+  background: rgba(251, 146, 60, 0.1);
+  color: #ffedd5;
+}
+
+.meeting-status.is-execution {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+  color: #e0f2fe;
+}
+
+.meeting-status.is-execution .meeting-status-sub {
+  color: #bae6fd;
+  opacity: 0.85;
+}
+
+.proposal-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proposal-status {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.proposal-status.is-running {
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.proposal-status.is-done {
+  color: #bbf7d0;
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.proposal-status.is-error {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.proposal-summary {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #bbf7d0;
+  background: rgba(34, 197, 94, 0.07);
+  border-left: 2px solid rgba(34, 197, 94, 0.45);
+  padding: 5px 8px;
+  border-radius: 0 8px 8px 0;
+}
+
+.proposal-error {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.08);
+  border-left: 2px solid rgba(239, 68, 68, 0.5);
+  padding: 5px 8px;
+  border-radius: 0 8px 8px 0;
+}
+
+.proposal-actions-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 1px;
+}
+
+.proposal-btn {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.proposal-btn--run {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+}
+
+.proposal-btn--run:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.proposal-btn--stop {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fee2e2;
+}
+
+.proposal-btn--stop:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.8);
+}
+
+.proposal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.proposal-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.feed-item--office {
+  background: rgba(236, 72, 153, 0.07);
+}
+
+.feed-item--execution {
+  background: rgba(251, 146, 60, 0.09);
+}
+
+.feed-item--execution-done {
+  background: rgba(34, 197, 94, 0.09);
+}
+
+.feed-item--execution-error {
+  background: rgba(239, 68, 68, 0.09);
+}
+
+.ad-office p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.ad-action-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--agent-color) 55%, transparent);
+  background: color-mix(in srgb, var(--agent-color) 16%, rgba(15, 23, 42, 0.5));
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ad-action-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--agent-color) 28%, rgba(15, 23, 42, 0.5));
+}
+
+.ad-action-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.bubble.tone-office {
+  --bubble-bg: #fdf2f8;
+  --bubble-fg: #831843;
+  --bubble-border: #f9a8d4;
+  white-space: normal;
+  max-width: 270px;
+  line-height: 1.35;
+  text-align: left;
+}

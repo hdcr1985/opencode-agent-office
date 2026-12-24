@@ -100,6 +100,11 @@ function buildDesk(id, cfg, desk) {
   miniPlant.position.set(1.02, 0.82, 0.34);
   desk.add(miniPlant);
 
+  // rincón para el objeto personalizado del escritorio
+  const toyPivot = new THREE.Group();
+  toyPivot.position.set(-0.7, 0.82, 0.3);
+  desk.add(toyPivot);
+
   // monitor
   const monitor = new THREE.Group();
   monitor.position.set(0.62, 0.835, -0.16);
@@ -173,7 +178,133 @@ function buildDesk(id, cfg, desk) {
   });
   desk.add(chair);
 
-  return { monitor: { canvas, ctx, texture, material }, light, selection };
+  return { monitor: { canvas, ctx, texture, material }, light, selection, accentMat, toyPivot };
+}
+
+/* ---------- Objetos de escritorio personalizables ---------- */
+export function buildDeskToy(type) {
+  if (!type || type === "ninguno") return null;
+  const g = new THREE.Group();
+  const mat = (color, opts = {}) => std(color, { roughness: 0.5, ...opts });
+  const black = mat("#0f172a", { roughness: 0.35 });
+  const white = mat("#f8fafc", { roughness: 0.4 });
+
+  if (type === "patito") {
+    const yellow = mat("#facc15");
+    const body = sph(0.085, yellow, 14, 10);
+    body.scale.set(1.15, 0.85, 0.95);
+    body.position.set(0, 0.07, 0);
+    g.add(body);
+    const head = sph(0.058, yellow, 14, 10);
+    head.position.set(0.055, 0.16, 0.01);
+    g.add(head);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.055, 8), mat("#f97316"));
+    beak.position.set(0.115, 0.15, 0.01);
+    beak.rotation.z = -Math.PI / 2;
+    g.add(beak);
+    for (const side of [-1, 1]) {
+      const eye = sph(0.011, black, 8, 6);
+      eye.position.set(0.085, 0.178, 0.01 + side * 0.032);
+      g.add(eye);
+      const wing = sph(0.045, mat("#fde047"), 10, 8);
+      wing.scale.set(1.1, 0.6, 0.5);
+      wing.position.set(-0.02, 0.085, side * 0.075);
+      g.add(wing);
+    }
+  } else if (type === "libros") {
+    ["#6366f1", "#f59e0b", "#ec4899"].forEach((color, i) => {
+      const bookMat = mat(color, { roughness: 0.6 });
+      const book = rbox(0.26, 0.045, 0.19, 0.012, bookMat);
+      book.position.set(i * 0.012, 0.024 + i * 0.046, 0);
+      book.rotation.y = (i - 1) * 0.18;
+      g.add(book);
+      const pages = box(0.21, 0.03, 0.165, white);
+      pages.position.set(book.position.x + 0.012, book.position.y, 0);
+      pages.rotation.y = book.rotation.y;
+      g.add(pages);
+    });
+  } else if (type === "cactus") {
+    const green = mat("#22c55e", { roughness: 0.65 });
+    g.add(put(cyl(0.06, 0.045, 0.08, 10, mat("#d9824a", { roughness: 0.8 })), 0, 0.04, 0));
+    g.add(put(cyl(0.048, 0.052, 0.15, 9, green), 0, 0.145, 0));
+    g.add(put(cyl(0.026, 0.03, 0.07, 8, green), -0.055, 0.16, 0, 0, 0, 0.5));
+    g.add(put(cyl(0.024, 0.028, 0.06, 8, green), 0.052, 0.14, 0, 0, 0, -0.55));
+    g.add(put(sph(0.022, mat("#f472b6"), 8, 6), 0, 0.232, 0));
+  } else if (type === "robot") {
+    g.add(put(rbox(0.13, 0.14, 0.11, 0.03, mat("#60a5fa", { roughness: 0.45, metalness: 0.3 })), 0, 0.07, 0));
+    g.add(put(rbox(0.11, 0.09, 0.095, 0.025, mat("#e2e8f0", { roughness: 0.4, metalness: 0.25 })), 0, 0.18, 0));
+    const eyeMat = new THREE.MeshBasicMaterial({ color: "#22d3ee", toneMapped: false });
+    for (const side of [-1, 1]) {
+      const eye = sph(0.016, eyeMat, 8, 6);
+      eye.position.set(side * 0.03, 0.185, 0.05);
+      g.add(eye);
+      g.add(put(box(0.03, 0.09, 0.03, mat("#f59e0b")), side * 0.085, 0.075, 0, 0, 0, side * 0.3));
+    }
+    g.add(put(cyl(0.008, 0.008, 0.05, 6, mat("#94a3b8", { metalness: 0.6, roughness: 0.35 })), 0, 0.25, 0));
+    g.add(put(sph(0.018, mat("#ef4444", { emissive: "#ef4444", emissiveIntensity: 0.9, roughness: 0.4 }), 8, 6), 0, 0.28, 0));
+  } else if (type === "trofeo") {
+    const gold = mat("#eab308", { roughness: 0.3, metalness: 0.65 });
+    g.add(put(cyl(0.055, 0.065, 0.04, 14, black), 0, 0.02, 0));
+    g.add(put(cyl(0.018, 0.024, 0.05, 10, gold), 0, 0.065, 0));
+    g.add(put(cyl(0.07, 0.032, 0.1, 16, gold), 0, 0.14, 0));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.01, 6, 18), gold);
+    rim.position.set(0, 0.19, 0);
+    rim.rotation.x = Math.PI / 2;
+    g.add(rim);
+    for (const side of [-1, 1]) {
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.009, 6, 12, Math.PI * 1.25), gold);
+      handle.position.set(side * 0.07, 0.135, 0);
+      handle.rotation.z = side > 0 ? -Math.PI * 0.62 : Math.PI * 0.38;
+      g.add(handle);
+    }
+  } else if (type === "consola") {
+    g.add(put(rbox(0.2, 0.025, 0.1, 0.025, mat("#1e293b", { roughness: 0.45 })), 0, 0.022, 0, 0.12, 0, 0));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.06), new THREE.MeshBasicMaterial({ color: "#22d3ee", toneMapped: false }));
+    screen.position.set(-0.03, 0.041, 0.004);
+    screen.rotation.x = -Math.PI / 2 + 0.12;
+    g.add(screen);
+    g.add(put(sph(0.017, mat("#ef4444"), 8, 6), 0.07, 0.047, 0.02));
+    g.add(put(sph(0.017, mat("#facc15"), 8, 6), 0.045, 0.047, -0.005));
+  } else if (type === "cafe") {
+    g.add(put(cyl(0.012, 0.07, 0.015, 18, white), 0, 0.008, 0));
+    g.add(put(cyl(0.058, 0.05, 0.12, 16, white), 0, 0.075, 0));
+    g.add(put(cyl(0.059, 0.056, 0.032, 16, mat("#38bdf8")), 0, 0.08, 0));
+    g.add(put(cyl(0.05, 0.05, 0.012, 14, mat("#4a2c1a", { roughness: 0.4 })), 0, 0.139, 0, 0, 0, 0, false, false));
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.011, 6, 12, Math.PI), white);
+    handle.position.set(0.062, 0.075, 0);
+    handle.rotation.z = -Math.PI / 2;
+    g.add(handle);
+  } else {
+    return null;
+  }
+
+  g.traverse((obj) => {
+    if (obj.isMesh && obj.material && !obj.material.isMeshBasicMaterial) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  return g;
+}
+
+/** Cambia el objeto de escritorio de un agente (sin tocar el resto del escritorio). */
+export function setDeskToy(rig, type) {
+  const pivot = rig.toyPivot;
+  if (!pivot) return;
+  const toy = type || "ninguno";
+  if (rig.currentToy === toy) return;
+  rig.currentToy = toy;
+  while (pivot.children.length) {
+    const child = pivot.children.pop();
+    child.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.geometry?.dispose?.();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) m?.dispose?.();
+    });
+  }
+  const group = buildDeskToy(toy);
+  if (group) pivot.add(group);
 }
 
 function buildAvatar(cfg) {
@@ -514,6 +645,7 @@ export function createAgentRig({ id, cfg, scene, seat, extra = false }) {
     selected: false,
     sip: 0,
     hasCup: false,
+    currentToy: "",
     // DOM
     label: { root: labelRoot, box: labelBox, nameEl, activityEl, obj: labelObj },
     bubble: { root: bubbleRoot, box: bubbleBox, obj: bubbleObj, lastKey: "" },

@@ -15,6 +15,14 @@ import path from "node:path"
 import { execSync, execFileSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import {
+  OFFICE_THEMES,
+  OFFICE_PLANTS,
+  OFFICE_ARTS,
+  OFFICE_TOYS,
+  resolveOfficeStyle,
+  describeOfficeStyle,
+} from "./public/office-style.mjs"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.join(__dirname, "public")
@@ -31,6 +39,7 @@ const DATA_DIR = path.join(__dirname, "data")
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json")
 const PROJECTS_FILE = path.join(DATA_DIR, "projects.json")
 const PROPOSALS_FILE = path.join(DATA_DIR, "proposals.json")
+const OFFICES_FILE = path.join(DATA_DIR, "offices.json")
 const CHATTER_WORKSPACE = path.join(os.tmpdir(), "opencode-agent-office-chatter")
 
 // Reuniones de equipo en la sala de conferencias
@@ -41,6 +50,12 @@ const MEETING_FIRST_LINE_MS = 1600
 const MEETING_LINE_GAP_MS = 6500
 const MEETING_MAX_PROPOSALS = 5
 const MAX_PROPOSALS_PER_PROJECT = 40
+
+// Ejecución de propuestas (mejoras) con OpenCode
+const EXECUTION_POLL_MS = 3000
+const EXECUTION_TIMEOUT_MS = 25 * 60_000
+const AUTO_EXECUTION_DELAY_MS = 15_000
+const OFFICE_AI_TIMEOUT_MS = 90_000
 
 const AGENT_ORDER = [
   "orchestrator",
@@ -108,15 +123,24 @@ const FIXED_CHATTER = {
   ],
 }
 
-let settings = { chatter: {}, chatterSessionId: null, meetingSessionId: null }
+const SETTINGS_DEFAULTS = {
+  chatter: {},
+  autonomy: {},
+  chatterSessionId: null,
+  meetingSessionId: null,
+  officeSessionId: null,
+}
+
+let settings = { ...SETTINGS_DEFAULTS, chatter: {}, autonomy: {} }
 
 function loadSettings() {
   try {
     const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"))
-    settings = { chatter: {}, chatterSessionId: null, meetingSessionId: null, ...(raw || {}) }
+    settings = { ...SETTINGS_DEFAULTS, chatter: {}, autonomy: {}, ...(raw || {}) }
     if (!settings.chatter || typeof settings.chatter !== "object") settings.chatter = {}
+    if (!settings.autonomy || typeof settings.autonomy !== "object") settings.autonomy = {}
   } catch {
-    settings = { chatter: {}, chatterSessionId: null, meetingSessionId: null }
+    settings = { ...SETTINGS_DEFAULTS, chatter: {}, autonomy: {} }
   }
 }
 
@@ -132,6 +156,10 @@ function saveSettings() {
 function getChatterMode(projectId) {
   const mode = settings.chatter[projectId]
   return mode === "ai" || mode === "off" ? mode : "fixed"
+}
+
+function getAutonomy(projectId) {
+  return Boolean(settings.autonomy[projectId])
 }
 
 loadSettings()
@@ -175,6 +203,19 @@ function saveProposals() {
   }
 }
 
+function normalizeProposalStatus(proposal) {
+  if (!proposal || typeof proposal !== "object") return proposal
+  const valid = ["propuesta", "en_curso", "ejecutada", "error", "cancelada"]
+  if (!valid.includes(proposal.status)) proposal.status = "propuesta"
+  // Si el servidor se reinició con una ejecución en curso, la propuesta vuelve a quedar pendiente
+  if (proposal.status === "en_curso") {
+    proposal.status = "propuesta"
+    proposal.executionError = "La ejecución se interrumpió al reiniciarse el servidor."
+    proposal.sessionID = null
+  }
+  return proposal
+}
+
 function loadProposals() {
   try {
     const raw = JSON.parse(fs.readFileSync(PROPOSALS_FILE, "utf8"))
@@ -182,12 +223,37 @@ function loadProposals() {
   } catch {
     proposalsByProject = {}
   }
+  for (const list of Object.values(proposalsByProject)) {
+    if (Array.isArray(list)) list.forEach(normalizeProposalStatus)
+  }
+}
+
+/* ---------- Personalización de oficinas (persistente por proyecto) ---------- */
+let officeStylesByProject = {}
+
+function saveOfficeStyles() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true })
+    fs.writeFileSync(OFFICES_FILE, JSON.stringify(officeStylesByProject, null, 2))
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadOfficeStyles() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(OFFICES_FILE, "utf8"))
+    officeStylesByProject = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}
+  } catch {
+    officeStylesByProject = {}
+  }
 }
 
 /* ---------- Proyectos ---------- */
 function createProject(id, data = {}) {
   const t = now()
   const savedProposals = proposalsByProject[id]
+  const savedStyles = officeStylesByProject[id]
   return {
     id,
     project: text(data.project, 60) || id,
@@ -205,6 +271,10 @@ function createProject(id, data = {}) {
     meeting: null,
     lastMeetingAt: Number(data.lastMeetingAt) || 0,
     proposals: Array.isArray(savedProposals) ? savedProposals : [],
+    officeStyles: savedStyles && typeof savedStyles === "object" && !Array.isArray(savedStyles) ? { ...savedStyles } : {},
+    officeCustomizing: false,
+    activeExecution: null,
+    nextAutoExecuteAt: 0,
     demo: { running: false, token: 0, timers: [] },
   }
 }
@@ -264,6 +334,7 @@ function loadKnownProjects() {
 }
 
 loadProposals()
+loadOfficeStyles()
 loadKnownProjects()
 
 function ensureProject(ev, create = true) {
@@ -338,6 +409,12 @@ function projectSnapshot(project) {
     meeting: meetingSnapshot(project.meeting, t),
     lastMeetingAt: project.lastMeetingAt || 0,
     proposals: project.proposals.slice(0, 24).map((proposal) => ({ ...proposal })),
+    officeStyles: Object.fromEntries(
+      Object.entries(project.officeStyles || {}).map(([agent, style]) => [agent, { ...style, ...resolveOfficeStyle(style) }]),
+    ),
+    officeCustomizing: Boolean(project.officeCustomizing),
+    autonomy: getAutonomy(project.id),
+    execution: project.activeExecution ? { ...project.activeExecution } : null,
   }
 }
 
@@ -615,6 +692,20 @@ function resetProject(project) {
     clearMeetingTimers(project.meeting)
     project.meeting = null
   }
+  // si había una mejora ejecutándose, se interrumpe y vuelve a quedar pendiente
+  cancelActiveExecution(project, { silent: true })
+  for (const proposal of project.proposals) {
+    if (proposal.status === "en_curso") {
+      proposal.status = "propuesta"
+      proposal.sessionID = null
+    }
+  }
+  if (project.autoExecTimer) {
+    clearTimeout(project.autoExecTimer)
+    project.autoExecTimer = null
+  }
+  project.nextAutoExecuteAt = now() + AUTO_EXECUTION_DELAY_MS
+  saveProposals()
   // tras limpiar se respeta un enfriamiento antes de la próxima reunión automática
   project.lastMeetingAt = now()
   rememberProject(project)
@@ -833,11 +924,17 @@ async function opencodeRequest(method, pathname, body, timeoutMs = 30_000) {
   throw lastError || new Error("OpenCode no disponible")
 }
 
-/** Sesión interna de OpenCode para las funciones de IA de la oficina (charlas o reuniones). */
+/** Sesión interna de OpenCode para las funciones de IA de la oficina (charlas, reuniones o personalización). */
 async function ensureAiSession(kind = "chatter", forceNew = false) {
-  const key = kind === "meeting" ? "meetingSessionId" : "chatterSessionId"
-  const title = kind === "meeting" ? "Agent Office · reuniones IA" : "Agent Office · charlas IA"
-  const metaKey = kind === "meeting" ? "agentOfficeMeeting" : "agentOfficeChatter"
+  const variants = {
+    meeting: { key: "meetingSessionId", title: "Agent Office · reuniones IA", meta: "agentOfficeMeeting" },
+    office: { key: "officeSessionId", title: "Agent Office · personalización IA", meta: "agentOfficeOffice" },
+    chatter: { key: "chatterSessionId", title: "Agent Office · charlas IA", meta: "agentOfficeChatter" },
+  }
+  const variant = variants[kind] || variants.chatter
+  const key = variant.key
+  const title = variant.title
+  const metaKey = variant.meta
   if (!forceNew && settings[key]) return settings[key]
   fs.mkdirSync(CHATTER_WORKSPACE, { recursive: true })
   const response = await opencodeRequest("POST", "/api/session", {
@@ -1717,6 +1814,9 @@ function finishMeeting(project, meeting, reason = "completed") {
     )
   }
   broadcast({ kind: "meeting", phase: "ended", projectId: project.id, project: project.project, meetingId: meeting.id, t })
+  // si la autonomía está activa, los agentes pueden empezar a ejecutar propuestas al cerrar la reunión
+  project.nextAutoExecuteAt = now() + AUTO_EXECUTION_DELAY_MS
+  scheduleAutoExecution(project)
 }
 
 function stopMeeting(project) {
@@ -1813,6 +1913,514 @@ async function startMeeting(project, { auto = false } = {}) {
 
   return { ok: true, meeting }
 }
+
+/* ---------- Personalización de oficinas por los agentes ---------- */
+const LOCAL_OFFICE_PRESETS = {
+  orchestrator: [
+    { theme: "violeta", plant: "monstera", art: "frase", toy: "libros" },
+    { theme: "indigo", plant: "bonsai", art: "rol", toy: "trofeo" },
+    { theme: "azul", plant: "helecho", art: "paisaje", toy: "libros" },
+  ],
+  "module-architect": [
+    { theme: "cian", plant: "bonsai", art: "codigo", toy: "robot" },
+    { theme: "azul", plant: "bambu", art: "codigo", toy: "consola" },
+    { theme: "pizarra", plant: "monstera", art: "espacio", toy: "robot" },
+  ],
+  "database-specialist": [
+    { theme: "esmeralda", plant: "cactus", art: "codigo", toy: "cactus" },
+    { theme: "turquesa", plant: "bambu", art: "paisaje", toy: "cafe" },
+    { theme: "esmeralda", plant: "monstera", art: "frase", toy: "libros" },
+  ],
+  "backend-specialist": [
+    { theme: "ambar", plant: "bambu", art: "codigo", toy: "cafe" },
+    { theme: "rojo", plant: "monstera", art: "frase", toy: "patito" },
+    { theme: "coral", plant: "helecho", art: "espacio", toy: "robot" },
+  ],
+  "frontend-specialist": [
+    { theme: "rosa", plant: "helecho", art: "paisaje", toy: "consola" },
+    { theme: "coral", plant: "monstera", art: "frase", toy: "patito" },
+    { theme: "violeta", plant: "bonsai", art: "espacio", toy: "consola" },
+  ],
+  "security-specialist": [
+    { theme: "rojo", plant: "cactus", art: "espacio", toy: "trofeo" },
+    { theme: "pizarra", plant: "bonsai", art: "codigo", toy: "robot" },
+    { theme: "rojo", plant: "monstera", art: "frase", toy: "libros" },
+  ],
+  "qa-specialist": [
+    { theme: "violeta", plant: "helecho", art: "cafe", toy: "patito" },
+    { theme: "turquesa", plant: "monstera", art: "frase", toy: "libros" },
+    { theme: "indigo", plant: "cactus", art: "codigo", toy: "patito" },
+  ],
+  "seo-specialist": [
+    { theme: "turquesa", plant: "bambu", art: "paisaje", toy: "consola" },
+    { theme: "esmeralda", plant: "helecho", art: "cafe", toy: "trofeo" },
+    { theme: "dorado", plant: "cactus", art: "frase", toy: "cafe" },
+  ],
+}
+
+function buildLocalOfficeStyles(project, agents) {
+  const genericPresets = Object.values(LOCAL_OFFICE_PRESETS).flat()
+  const result = {}
+  for (const agent of agents) {
+    const presets = LOCAL_OFFICE_PRESETS[agent] || genericPresets
+    const current = project.officeStyles[agent]
+    const currentResolved = resolveOfficeStyle(current)
+    let index = 0
+    if (current) {
+      index = ((Number(current.rerolls) || 0) + 1) % presets.length
+      if (JSON.stringify(resolveOfficeStyle(presets[index])) === JSON.stringify(currentResolved)) {
+        index = (index + 1) % presets.length
+      }
+    }
+    result[agent] = { ...resolveOfficeStyle(presets[index]), source: "local" }
+  }
+  return result
+}
+
+function buildOfficeAiPrompt(project, agents) {
+  const agentLines = agents.map((id) => {
+    const current = project.officeStyles[id]
+    const currentText = current ? describeOfficeStyle(current) : "sin personalizar"
+    return `- ${id}: ${AGENT_LABELS[id] || id} (${AGENT_ROLES[id] || "agente"}). Estilo actual: ${currentText}.`
+  })
+  return [
+    `Eres el decorador de una oficina de desarrollo de software. Proyecto: "${project.project}".`,
+    `Cada agente va a personalizar su propia oficina de vidrio. Elige un estilo que refleje su rol y personalidad, variado y creativo (evita repetir la misma combinación entre agentes).`,
+    ``,
+    `Agentes:`,
+    ...agentLines,
+    ``,
+    `Opciones válidas (usa exactamente estas claves sin tildes):`,
+    `- theme (color de acento): ${Object.keys(OFFICE_THEMES).join(", ")}`,
+    `- plant (planta): ${Object.keys(OFFICE_PLANTS).join(", ")}`,
+    `- art (cuadro): ${Object.keys(OFFICE_ARTS).join(", ")}`,
+    `- toy (objeto de escritorio): ${Object.keys(OFFICE_TOYS).join(", ")}`,
+    ``,
+    `Devuelve SOLO un JSON válido con esta forma exacta, con una entrada por cada agente:`,
+    `{"styles":{"<agentId>":{"theme":"...","plant":"...","art":"...","toy":"..."}}}`,
+  ].join("\n")
+}
+
+function parseOfficeStyles(rawText, agents) {
+  const raw = String(rawText || "").trim()
+  if (!raw) return null
+  let data = null
+  const start = raw.indexOf("{")
+  const end = raw.lastIndexOf("}")
+  if (start >= 0 && end > start) {
+    try {
+      data = JSON.parse(raw.slice(start, end + 1))
+    } catch {
+      data = null
+    }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null
+  const map = data.styles && typeof data.styles === "object" ? data.styles : data
+  const cleanKey = (value) =>
+    text(value, 24)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+  const out = {}
+  for (const agent of agents) {
+    const item = map[agent]
+    if (!item || typeof item !== "object") continue
+    const themeRaw = cleanKey(item.theme)
+    const plantRaw = cleanKey(item.plant)
+    const artRaw = cleanKey(item.art)
+    const toyRaw = cleanKey(item.toy)
+    const valid = []
+    if (OFFICE_THEMES[themeRaw]) valid.push("theme")
+    if (OFFICE_PLANTS[plantRaw]) valid.push("plant")
+    if (OFFICE_ARTS[artRaw]) valid.push("art")
+    if (OFFICE_TOYS[toyRaw]) valid.push("toy")
+    if (!valid.length) continue
+    out[agent] = {
+      ...resolveOfficeStyle({
+        theme: OFFICE_THEMES[themeRaw] ? themeRaw : null,
+        plant: OFFICE_PLANTS[plantRaw] ? plantRaw : "monstera",
+        art: OFFICE_ARTS[artRaw] ? artRaw : "rol",
+        toy: OFFICE_TOYS[toyRaw] ? toyRaw : "ninguno",
+      }),
+      source: "ai",
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+
+async function generateOfficeStylesWithAi(project, agents) {
+  const prompt = buildOfficeAiPrompt(project, agents)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const sessionID = await ensureAiSession("office", attempt > 0)
+      const response = await opencodeRequest("POST", `/api/session/${encodeURIComponent(sessionID)}/generate`, { prompt }, OFFICE_AI_TIMEOUT_MS)
+      const raw = response?.data?.text ?? response?.text ?? ""
+      const styles = parseOfficeStyles(raw, agents)
+      if (styles) return styles
+    } catch {
+      /* reintenta con una sesión nueva */
+    }
+  }
+  return null
+}
+
+function applyOfficeStyles(project, styles, { source = "local" } = {}) {
+  const t = now()
+  const applied = []
+  for (const [agent, style] of Object.entries(styles || {})) {
+    if (!AGENT_ORDER.includes(agent)) continue
+    const current = project.officeStyles[agent]
+    const resolved = resolveOfficeStyle(style)
+    const entry = {
+      ...resolved,
+      source: style.source || source,
+      updatedAt: t,
+      rerolls: current ? (Number(current.rerolls) || 0) + 1 : 0,
+    }
+    project.officeStyles[agent] = entry
+    const desc = describeOfficeStyle(entry)
+    pushFeed(project, agent, `🎨 Personalizó su oficina: ${desc}`, "office", null)
+    project.chatter[agent] = {
+      text: `Le puse mi toque a la oficina: ${desc}.`,
+      until: t + 7500,
+      context: "office",
+    }
+    applied.push(agent)
+  }
+  if (applied.length) {
+    officeStylesByProject[project.id] = project.officeStyles
+    saveOfficeStyles()
+    project.updatedAt = t
+    broadcast({ kind: "office", projectId: project.id, project: project.project, agents: applied })
+  }
+  return applied
+}
+
+async function handleOfficeCustomize(project, { agent, all, auto }) {
+  if (project.officeCustomizing) return { skipped: true }
+  let agents = []
+  if (all) {
+    agents = AGENT_ORDER.filter((id) => (auto ? !project.officeStyles[id] : true))
+  } else {
+    const id = agentId(agent)
+    if (!AGENT_ORDER.includes(id)) return { error: "Agente inválido", status: 400 }
+    agents = [id]
+  }
+  if (!agents.length) return { skipped: true }
+  project.officeCustomizing = true
+  broadcast(null)
+  try {
+    let styles = null
+    if (getChatterMode(project.id) === "ai") {
+      try {
+        styles = await generateOfficeStylesWithAi(project, agents)
+      } catch {
+        styles = null
+      }
+    }
+    if (!styles) styles = buildLocalOfficeStyles(project, agents)
+    const applied = applyOfficeStyles(project, styles)
+    return { applied }
+  } finally {
+    project.officeCustomizing = false
+    broadcast(null)
+  }
+}
+
+/* ---------- Ejecución de propuestas de mejora con OpenCode ---------- */
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function findProposal(project, proposalId) {
+  return project.proposals.find((proposal) => proposal.id === proposalId) || null
+}
+
+function resolveExecutionAgent(project, owner) {
+  const id = agentId(owner) || "orchestrator"
+  const dir = project.directory
+  if (dir) {
+    try {
+      const agentsDir = path.join(dir, ".opencode", "agents")
+      if (fs.existsSync(path.join(agentsDir, `${id}.md`))) return id
+      if (fs.existsSync(path.join(agentsDir, "orchestrator.md"))) return "orchestrator"
+      // proyectos sin agentes multi-agente (o de prueba): usar el agente por defecto de OpenCode
+      return "build"
+    } catch {
+      /* ignore */
+    }
+  }
+  return id || "build"
+}
+
+function buildExecutionPrompt(project, proposal, agent) {
+  const agentName = agentShortName(agent) || agent
+  const actions = Array.isArray(proposal.actions) ? proposal.actions : []
+  const lines = [
+    `Eres ${agentName} y estás ejecutando una mejora aprobada por el equipo en el proyecto "${project.project}".`,
+    ``,
+    `Propuesta: ${proposal.title}`,
+    `Área: ${proposal.area || "General"} · Prioridad: ${proposal.priority || "media"}`,
+  ]
+  if (proposal.problem) lines.push(`Problema detectado: ${proposal.problem}`)
+  if (actions.length) {
+    lines.push(`Acciones propuestas:`)
+    actions.forEach((action, index) => lines.push(`${index + 1}. ${action}`))
+  }
+  if (proposal.impact) lines.push(`Impacto esperado: ${proposal.impact}`)
+  lines.push(
+    ``,
+    `Tu tarea es implementar esta mejora de verdad en el proyecto:`,
+    `- Lee primero AGENTS.md, .agents/README.md, .agents/contracts/PROJECT_CONTRACTS.md y los archivos relacionados con la propuesta antes de tocar nada.`,
+    `- Investiga el código real; no inventes archivos, rutas ni funciones que no existan.`,
+    `- Haz cambios concretos, mínimos y coherentes con las convenciones del repositorio.`,
+    `- Si la propuesta es muy grande, implementa la parte más valiosa y deja claro qué falta.`,
+    `- Verifica tus cambios (sintaxis, pruebas disponibles) antes de terminar.`,
+    `- No hagas commit ni push; no borres archivos sin justificarlo; no toques secretos, credenciales ni configuración sensible; no ejecutes comandos destructivos.`,
+    `- Al terminar, responde en 2 a 4 frases en español de Venezuela: qué hiciste, qué archivos cambiaste y cómo lo verificaste.`,
+  )
+  return lines.join("\n")
+}
+
+function parseExecutionSummary(messages) {
+  const list = Array.isArray(messages) ? messages : []
+  // la lista viene del mensaje más nuevo al más viejo
+  for (const item of list) {
+    if (!item || item.type !== "assistant") continue
+    const parts = Array.isArray(item.content) ? item.content : []
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i]
+      if (part && part.type === "text" && typeof part.text === "string" && part.text.trim()) {
+        return cleanMeetingText(part.text, 420)
+      }
+    }
+  }
+  return ""
+}
+
+async function fetchSessionMessages(sessionID) {
+  try {
+    const res = await opencodeRequest("GET", `/api/session/${encodeURIComponent(sessionID)}/message`, undefined, 20_000)
+    return res?.data || res?.messages || []
+  } catch {
+    return []
+  }
+}
+
+async function executeSessionForProposal(project, proposal, agent, onSession, isAborted) {
+  const create = await opencodeRequest(
+    "POST",
+    "/api/session",
+    {
+      title: `Mejora: ${proposal.title}`.slice(0, 90),
+      agent,
+      location: { directory: project.directory },
+      metadata: { agentOfficeProposal: proposal.id, agentOfficeAuto: true },
+      // la ejecución es autónoma una vez aprobada: se permiten las herramientas necesarias
+      permissions: [{ action: "*", resource: "*", effect: "allow" }],
+    },
+    30_000,
+  )
+  const info = create?.data || create
+  const sessionID = info?.id
+  if (!sessionID) throw new Error("OpenCode no devolvió la sesión de ejecución")
+  onSession?.(sessionID)
+
+  const interrupt = async () => {
+    try {
+      await opencodeRequest("POST", `/api/session/${encodeURIComponent(sessionID)}/interrupt`, {}, 15_000)
+    } catch {
+      /* ignore */
+    }
+  }
+  if (isAborted?.()) {
+    await interrupt()
+    return { sessionID, outcome: "interrupted", summary: "", error: "Cancelada por el usuario" }
+  }
+
+  const prompt = buildExecutionPrompt(project, proposal, agent)
+  await opencodeRequest("POST", `/api/session/${encodeURIComponent(sessionID)}/prompt`, { text: prompt }, 30_000)
+
+  const started = now()
+  while (now() - started < EXECUTION_TIMEOUT_MS) {
+    await sleep(EXECUTION_POLL_MS)
+    if (isAborted?.()) {
+      await interrupt()
+      return { sessionID, outcome: "interrupted", summary: "", error: "Cancelada por el usuario" }
+    }
+    try {
+      const res = await opencodeRequest("GET", `/api/session/${encodeURIComponent(sessionID)}`, undefined, 20_000)
+      const current = res?.data || res
+      if (current && ["succeeded", "failed", "interrupted"].includes(current.outcome)) {
+        const messages = await fetchSessionMessages(sessionID)
+        const summary = parseExecutionSummary(messages)
+        return {
+          sessionID,
+          outcome: current.outcome,
+          summary,
+          error: current.outcome === "failed" ? "OpenCode marcó la ejecución como fallida." : "",
+        }
+      }
+    } catch {
+      /* reintenta en la próxima vuelta */
+    }
+  }
+  await interrupt()
+  return { sessionID, outcome: "failed", summary: "", error: "La ejecución superó el tiempo máximo permitido." }
+}
+
+async function runProposalExecution(project, proposal, agent, auto) {
+  const execution = project.activeExecution
+  let outcome = "failed"
+  let errorMessage = ""
+  let summary = ""
+  try {
+    const result = await executeSessionForProposal(
+      project,
+      proposal,
+      agent,
+      (id) => {
+        proposal.sessionID = id
+        if (project.activeExecution === execution) {
+          project.activeExecution.sessionID = id
+          broadcast({ kind: "execution", phase: "session", projectId: project.id, project: project.project, proposalId: proposal.id, agent, sessionID: id })
+        }
+      },
+      () => project.activeExecution !== execution,
+    )
+    outcome = result.outcome
+    summary = result.summary
+    if (outcome !== "succeeded") errorMessage = result.error || "La ejecución no terminó correctamente"
+  } catch (error) {
+    errorMessage = error?.message || "Error ejecutando la mejora"
+  }
+
+  // si se canceló o se reinició el proyecto mientras tanto, ya se encargó quien canceló
+  if (project.activeExecution !== execution) return
+  project.activeExecution = null
+  proposal.finishedAt = now()
+  if (outcome === "succeeded") {
+    proposal.status = "ejecutada"
+    proposal.executionSummary = summary || "Mejora ejecutada."
+    proposal.executionError = null
+    pushFeed(project, agent, `Ejecutó la mejora «${proposal.title}»: ${proposal.executionSummary}`, "execution-done", null)
+    broadcast({ kind: "execution", phase: "done", projectId: project.id, project: project.project, proposalId: proposal.id, agent, summary: proposal.executionSummary })
+  } else {
+    proposal.status = "error"
+    proposal.executionError = errorMessage || (outcome === "interrupted" ? "La ejecución fue interrumpida." : "La ejecución falló.")
+    pushFeed(project, agent, `No pudo completar la mejora «${proposal.title}»: ${proposal.executionError}`, "execution-error", null)
+    broadcast({ kind: "execution", phase: "error", projectId: project.id, project: project.project, proposalId: proposal.id, agent, error: proposal.executionError })
+  }
+  project.updatedAt = now()
+  project.nextAutoExecuteAt = now() + AUTO_EXECUTION_DELAY_MS
+  saveProposals()
+  scheduleAutoExecution(project)
+}
+
+async function startProposalExecution(project, proposal, { auto = false } = {}) {
+  const t = now()
+  if (project.activeExecution) return { ok: false, status: 409, error: "Ya hay una mejora en ejecución en este proyecto" }
+  if (!proposal) return { ok: false, status: 404, error: "Propuesta no encontrada" }
+  if (!project.directory) return { ok: false, status: 400, error: "El proyecto no tiene directorio asociado" }
+  try {
+    if (!fs.statSync(project.directory).isDirectory()) throw new Error("no dir")
+  } catch {
+    return { ok: false, status: 400, error: "El directorio del proyecto no existe" }
+  }
+  if (proposal.status === "en_curso") return { ok: false, status: 409, error: "La propuesta ya está en ejecución" }
+  if (!resolveOpencodeService(false).url) return { ok: false, status: 503, error: "OpenCode no está disponible" }
+
+  const owner = AGENT_ORDER.includes(proposal.owner) ? proposal.owner : "orchestrator"
+  const agent = resolveExecutionAgent(project, owner)
+  proposal.status = "en_curso"
+  proposal.startedAt = t
+  proposal.finishedAt = 0
+  proposal.executionError = null
+  proposal.executionSummary = ""
+  proposal.sessionID = null
+  proposal.attempts = (Number(proposal.attempts) || 0) + 1
+  proposal.lastAgent = agent
+  project.activeExecution = {
+    proposalId: proposal.id,
+    proposalTitle: proposal.title,
+    agent,
+    owner,
+    auto: Boolean(auto),
+    startedAt: t,
+    sessionID: null,
+  }
+  project.updatedAt = t
+  saveProposals()
+  pushFeed(project, agent, `Comenzó a ejecutar la mejora: ${proposal.title}`, "execution", null)
+  broadcast({ kind: "execution", phase: "started", projectId: project.id, project: project.project, proposalId: proposal.id, agent, t })
+
+  void runProposalExecution(project, proposal, agent, auto)
+  return { ok: true, proposalId: proposal.id, agent }
+}
+
+function cancelActiveExecution(project, { silent = false } = {}) {
+  const execution = project.activeExecution
+  if (!execution) return false
+  const proposal = findProposal(project, execution.proposalId)
+  if (proposal) {
+    proposal.status = "propuesta"
+    proposal.sessionID = null
+    proposal.executionError = null
+    proposal.finishedAt = now()
+  }
+  project.activeExecution = null
+  if (execution.sessionID) {
+    void opencodeRequest("POST", `/api/session/${encodeURIComponent(execution.sessionID)}/interrupt`, {}, 15_000).catch(() => {})
+  }
+  saveProposals()
+  project.updatedAt = now()
+  if (!silent) {
+    pushFeed(project, execution.agent || "orchestrator", `Detuvo la ejecución de la mejora: ${execution.proposalTitle || execution.proposalId}`, "execution", null)
+    broadcast({ kind: "execution", phase: "cancelled", projectId: project.id, project: project.project, proposalId: execution.proposalId, agent: execution.agent })
+  }
+  return true
+}
+
+function maybeAutoExecute(project) {
+  if (!getAutonomy(project.id)) return
+  if (project.activeExecution) return
+  if (project.meeting && project.meeting.active) return
+  if (now() < (project.nextAutoExecuteAt || 0)) return
+  const priorityRank = { alta: 0, media: 1, baja: 2 }
+  const candidates = project.proposals
+    .filter((proposal) => proposal.status === "propuesta")
+    .sort((a, b) => (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1) || (b.createdAt || 0) - (a.createdAt || 0))
+  if (!candidates.length) return
+  const busy = (agent) => {
+    for (const session of project.sessions.values()) {
+      if (session.agent === agent && (session.status === "working" || session.status === "waiting")) return true
+    }
+    return false
+  }
+  const proposal = candidates.find((item) => !busy(AGENT_ORDER.includes(item.owner) ? item.owner : "orchestrator"))
+  if (!proposal) return
+  void startProposalExecution(project, proposal, { auto: true }).then((res) => {
+    if (!res?.ok) project.nextAutoExecuteAt = now() + 60_000
+  })
+}
+
+function scheduleAutoExecution(project) {
+  if (!getAutonomy(project.id) || project.activeExecution) return
+  if (project.meeting && project.meeting.active) return
+  if (project.autoExecTimer) clearTimeout(project.autoExecTimer)
+  const wait = Math.max(1200, (project.nextAutoExecuteAt || 0) - now() + 500)
+  project.autoExecTimer = setTimeout(() => {
+    project.autoExecTimer = null
+    maybeAutoExecute(project)
+  }, Math.min(wait, 60_000))
+  project.autoExecTimer.unref?.()
+}
+
+setInterval(() => {
+  for (const project of projects.values()) {
+    if (getAutonomy(project.id) && !project.activeExecution && !(project.meeting && project.meeting.active)) {
+      maybeAutoExecute(project)
+    }
+  }
+}, 25_000).unref?.()
 
 /* ---------- HTTP ---------- */
 function sendJson(res, status, body) {
@@ -1973,18 +2581,68 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && pathname === "/settings") {
       const body = await readJson(req)
       const id = normalizeProjectId(body.projectId, "")
-      const chatter = body.chatter
       const project = projects.get(id)
       if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
-      if (!["fixed", "ai", "off"].includes(chatter)) return sendJson(res, 400, { ok: false, error: "Modo de charlas inválido" })
-      settings.chatter[id] = chatter
+      let changed = false
+      if (body.chatter !== undefined) {
+        const chatter = body.chatter
+        if (!["fixed", "ai", "off"].includes(chatter)) return sendJson(res, 400, { ok: false, error: "Modo de charlas inválido" })
+        settings.chatter[id] = chatter
+        changed = true
+        // al cambiar de modo se descarta la charla en curso y el guion cacheado
+        project.chatter = {}
+        project.chatterState = { lines: [], pending: false }
+      }
+      if (body.autonomy !== undefined) {
+        settings.autonomy[id] = Boolean(body.autonomy)
+        changed = true
+        if (settings.autonomy[id]) {
+          project.nextAutoExecuteAt = now()
+          scheduleAutoExecution(project)
+          pushFeed(project, "orchestrator", "Activó la autonomía: los agentes pueden ejecutar las propuestas pendientes", "execution", null)
+        } else if (project.autoExecTimer) {
+          clearTimeout(project.autoExecTimer)
+          project.autoExecTimer = null
+          pushFeed(project, "orchestrator", "Desactivó la autonomía de ejecución", "execution", null)
+        }
+      }
+      if (!changed) return sendJson(res, 400, { ok: false, error: "Sin cambios en la configuración" })
       saveSettings()
-      // al cambiar de modo se descarta la charla en curso y el guion cacheado
-      project.chatter = {}
-      project.chatterState = { lines: [], pending: false }
       project.updatedAt = now()
       broadcast(null)
-      return sendJson(res, 200, { ok: true, projectId: id, chatter })
+      return sendJson(res, 200, { ok: true, projectId: id, chatter: getChatterMode(id), autonomy: getAutonomy(id) })
+    }
+
+    if (req.method === "POST" && pathname === "/office/customize") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const result = await handleOfficeCustomize(project, { agent: body.agent, all: Boolean(body.all), auto: Boolean(body.auto) })
+      if (result.error) return sendJson(res, result.status || 400, { ok: false, error: result.error })
+      if (result.skipped) return sendJson(res, 200, { ok: true, skipped: true })
+      return sendJson(res, 200, { ok: true, agents: result.applied, officeStyles: project.officeStyles })
+    }
+
+    if (req.method === "POST" && pathname === "/proposals/execute") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const proposal = findProposal(project, text(body.proposalId, 80))
+      if (!proposal) return sendJson(res, 404, { ok: false, error: "Propuesta no encontrada" })
+      const result = await startProposalExecution(project, proposal, { auto: false })
+      if (!result.ok) return sendJson(res, result.status || 409, { ok: false, error: result.error })
+      return sendJson(res, 202, { ok: true, proposalId: result.proposalId, agent: result.agent })
+    }
+
+    if (req.method === "POST" && pathname === "/proposals/cancel") {
+      const body = await readJson(req)
+      const id = normalizeProjectId(body.projectId, "")
+      const project = projects.get(id)
+      if (!project) return sendJson(res, 404, { ok: false, error: "Proyecto no encontrado" })
+      const stopped = cancelActiveExecution(project)
+      return sendJson(res, 200, { ok: true, stopped })
     }
 
     if (req.method === "POST" && pathname === "/chatter") {

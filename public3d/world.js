@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { ROOM, AGENTS, OFFICES, CONFERENCE, GLASS_HEIGHT, OFFICE_DOOR_HALF } from "./config.js";
 import * as TX from "./textures.js";
+import { OFFICE_PLANTS, resolveOfficeStyle, officeStyleColor } from "../office-style.mjs";
 
 export function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.55, ...opts });
@@ -102,6 +103,113 @@ export function createPlant(scale = 1) {
   });
 
   g.scale.setScalar(scale);
+  return g;
+}
+
+/* ---------- Variantes de planta para personalizar la oficina ---------- */
+function addSimplePot(g) {
+  g.add(put(cyl(0.3, 0.21, 0.46, 10, M.pot), 0, 0.23, 0));
+  g.add(put(cyl(0.33, 0.33, 0.08, 12, M.potRim), 0, 0.47, 0));
+  g.add(put(cyl(0.27, 0.27, 0.03, 12, M.soil), 0, 0.5, 0, 0, 0, 0, false, true));
+}
+
+export function createPlantVariant(type, scale = 1) {
+  if (type === "monstera" || !type) return createPlant(scale);
+  const g = new THREE.Group();
+  if (type === "ninguna") {
+    g.scale.setScalar(scale);
+    return g;
+  }
+  const greenA = std("#22c55e", { roughness: 0.72 });
+  const greenB = std("#16a34a", { roughness: 0.75 });
+  const greenC = std("#15803d", { roughness: 0.78 });
+
+  if (type === "cactus") {
+    addSimplePot(g);
+    g.add(put(cyl(0.15, 0.17, 0.72, 12, greenB), 0, 0.86, 0));
+    const armL = cyl(0.08, 0.09, 0.34, 10, greenA);
+    armL.position.set(-0.2, 0.92, 0);
+    armL.rotation.z = 0.55;
+    g.add(armL);
+    const armR = cyl(0.075, 0.085, 0.28, 10, greenA);
+    armR.position.set(0.2, 0.82, 0);
+    armR.rotation.z = -0.6;
+    g.add(armR);
+    const flower = sph(0.07, std("#f472b6", { roughness: 0.6, emissive: "#f472b6", emissiveIntensity: 0.25 }), 10, 8);
+    flower.scale.set(1, 0.7, 1);
+    flower.position.set(0, 1.28, 0);
+    g.add(flower);
+    g.add(put(sph(0.045, std("#fbcfe8", { roughness: 0.6 }), 8, 6), 0.05, 1.33, 0.03));
+  } else if (type === "helecho") {
+    addSimplePot(g);
+    for (let i = 0; i < 10; i++) {
+      const yaw = (i / 10) * Math.PI * 2;
+      const len = 0.52 + (i % 3) * 0.07;
+      const leaf = new THREE.Mesh(LEAF_GEO, i % 2 ? greenA : greenC);
+      leaf.scale.set(0.075, 0.03, len);
+      leaf.rotation.order = "YXZ";
+      leaf.rotation.y = yaw;
+      leaf.rotation.x = -0.72 - (i % 2) * 0.12;
+      const reach = len * 0.62;
+      leaf.position.set(Math.sin(yaw) * reach, 0.62 + len * 0.42, Math.cos(yaw) * reach);
+      leaf.castShadow = true;
+      g.add(leaf);
+    }
+  } else if (type === "bambu") {
+    addSimplePot(g);
+    const stalks = [
+      [-0.09, 0.02, 1.45],
+      [0.09, -0.04, 1.2],
+      [0.01, 0.1, 1.6],
+    ];
+    stalks.forEach(([x, z, h], i) => {
+      const stalk = cyl(0.032, 0.042, h, 8, i % 2 ? greenB : greenA);
+      g.add(put(stalk, x, 0.48 + h / 2, z));
+      for (let k = 0; k < 3; k++) {
+        const y = 0.56 + h * (0.42 + k * 0.2);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.012, 6, 10), greenC);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, y, z);
+        g.add(ring);
+        const yaw = i * 1.3 + k * 2.1;
+        const leaf = new THREE.Mesh(LEAF_GEO, LEAF_MATS[(i + k) % LEAF_MATS.length]);
+        leaf.scale.set(0.055, 0.018, 0.3);
+        leaf.rotation.order = "YXZ";
+        leaf.rotation.y = yaw;
+        leaf.rotation.x = -0.5;
+        leaf.position.set(x + Math.sin(yaw) * 0.12, y + 0.04, z + Math.cos(yaw) * 0.12);
+        leaf.castShadow = true;
+        g.add(leaf);
+      }
+    });
+  } else if (type === "bonsai") {
+    g.add(put(rbox(0.62, 0.2, 0.42, 0.06, M.pot), 0, 0.12, 0));
+    g.add(put(rbox(0.56, 0.04, 0.36, 0.02, M.soil), 0, 0.23, 0, 0, 0, 0, false, true));
+    const trunk = cyl(0.045, 0.075, 0.5, 8, M.woodDark);
+    trunk.position.set(-0.05, 0.46, 0);
+    trunk.rotation.z = 0.38;
+    g.add(trunk);
+    const branch = cyl(0.028, 0.045, 0.36, 8, M.woodDark);
+    branch.position.set(0.12, 0.72, 0.02);
+    branch.rotation.z = -0.7;
+    g.add(branch);
+    const canopy = (x, y, z, sx, sy, sz, mat) => {
+      const m = sph(0.2, mat, 12, 9);
+      m.scale.set(sx, sy, sz);
+      m.position.set(x, y, z);
+      g.add(m);
+    };
+    canopy(0.12, 0.92, 0, 1.35, 0.55, 1.15, greenA);
+    canopy(-0.18, 0.8, 0.02, 1.0, 0.5, 0.95, greenB);
+    canopy(0.3, 0.78, 0, 0.85, 0.42, 0.85, greenC);
+  } else {
+    return createPlant(scale);
+  }
+
+  g.scale.setScalar(scale);
+  g.traverse((obj) => {
+    if (obj.isMesh) obj.castShadow = true;
+  });
   return g;
 }
 
@@ -723,8 +831,9 @@ function addConferenceRoom(scene, glassMat, addPane, addPost, addRail, glassH) {
   return { canvas: screenCanvas, ctx: screenCtx, texture: screenTex, material: screenMesh.material, plane: screenMesh };
 }
 
-/* ---------- Oficinas privadas de vidrio ---------- */
+/* ---------- Oficinas privadas de vidrio (con refs para personalizar) ---------- */
 function addOffices(scene, glassMat, addPane, addPost, addRail, glassH) {
+  const officeRefs = {};
   // Particiones transversales entre oficinas (por lado)
   const rowBounds = [-4.7, -0.9, 2.9, 6.7, 10.5];
   for (const side of [-1, 1]) {
@@ -756,22 +865,46 @@ function addOffices(scene, glassMat, addPane, addPost, addRail, glassH) {
     addPost(xGlass, doorB);
     addPost(xGlass, zB);
 
-    // Alfombra y planta de la oficina
+    // Alfombra (canvas redibujable al cambiar el tema)
     const zc = (zA + zB) / 2;
-    const floorMat = std("#ffffff", { map: TX.makeOfficeFloorTexture(cfg.color), roughness: 0.96, transparent: true });
+    const floorCanvas = document.createElement("canvas");
+    floorCanvas.width = 512;
+    floorCanvas.height = 352;
+    const floorCtx = floorCanvas.getContext("2d");
+    TX.drawOfficeFloorCanvas(floorCtx, 512, 352, cfg.color);
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.anisotropy = 4;
+    const floorMat = std("#ffffff", { map: floorTex, roughness: 0.96, transparent: true });
     const officeFloor = plane(3.9, 2.75, floorMat);
     officeFloor.rotation.x = -Math.PI / 2;
     officeFloor.position.set((office.x0 + office.x1) / 2, 0.016, zc + 0.12);
     officeFloor.receiveShadow = true;
     scene.add(officeFloor);
 
-    const plant = createPlant(0.52);
-    plant.position.set(office.side === "left" ? -14.45 : 14.45, 0, zA + 0.6);
-    scene.add(plant);
+    // Plantas: todas las variantes listas y se muestra la elegida
+    const plantPivot = new THREE.Group();
+    plantPivot.position.set(office.side === "left" ? -14.45 : 14.45, 0, zA + 0.6);
+    scene.add(plantPivot);
+    const plants = {};
+    for (const type of Object.keys(OFFICE_PLANTS)) {
+      const plant = createPlantVariant(type, 0.52);
+      plant.visible = type === "monstera";
+      plantPivot.add(plant);
+      plants[type] = plant;
+    }
 
-    // Cuadro con el rol en la pared exterior
+    // Cuadro en la pared exterior (canvas redibujable al cambiar tema/variante)
+    const artCanvas = document.createElement("canvas");
+    artCanvas.width = 256;
+    artCanvas.height = 336;
+    const artCtx = artCanvas.getContext("2d");
+    TX.drawOfficeArtCanvas(artCtx, 256, 336, cfg.label, cfg.role, cfg.color, "rol");
+    const artTex = new THREE.CanvasTexture(artCanvas);
+    artTex.colorSpace = THREE.SRGBColorSpace;
+    artTex.anisotropy = 4;
     const frame = box(0.06, 0.72, 0.56, M.woodDark);
-    const art = plane(0.44, 0.58, new THREE.MeshBasicMaterial({ map: TX.makeOfficeArtTexture(cfg.label, cfg.role, cfg.color), toneMapped: false }));
+    const art = plane(0.44, 0.58, new THREE.MeshBasicMaterial({ map: artTex, toneMapped: false }));
     const artX = office.side === "left" ? -14.94 : 14.94;
     const dir = office.side === "left" ? 1 : -1;
     scene.add(put(frame, artX, 2.35, zc + 0.55, 0, 0, 0, false, true));
@@ -779,8 +912,16 @@ function addOffices(scene, glassMat, addPane, addPost, addRail, glassH) {
     art.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     scene.add(art);
 
-    // Placa con nombre y rol sobre el vidrio del pasillo
-    const plaque = plane(1.62, 0.405, new THREE.MeshBasicMaterial({ map: TX.makeOfficePlaqueTexture(cfg.label, cfg.role, cfg.color), transparent: true, toneMapped: false, depthWrite: false }));
+    // Placa con nombre y rol sobre el vidrio del pasillo (redibujable)
+    const plaqueCanvas = document.createElement("canvas");
+    plaqueCanvas.width = 512;
+    plaqueCanvas.height = 128;
+    const plaqueCtx = plaqueCanvas.getContext("2d");
+    TX.drawOfficePlaqueCanvas(plaqueCtx, 512, 128, cfg.label, cfg.role, cfg.color);
+    const plaqueTex = new THREE.CanvasTexture(plaqueCanvas);
+    plaqueTex.colorSpace = THREE.SRGBColorSpace;
+    plaqueTex.anisotropy = 4;
+    const plaque = plane(1.62, 0.405, new THREE.MeshBasicMaterial({ map: plaqueTex, transparent: true, toneMapped: false, depthWrite: false }));
     const plaqueZ = (zA + doorA) / 2;
     if (office.side === "left") {
       plaque.position.set(xGlass + 0.03, 2.3, plaqueZ);
@@ -791,7 +932,15 @@ function addOffices(scene, glassMat, addPane, addPost, addRail, glassH) {
     }
     plaque.renderOrder = 2;
     scene.add(plaque);
+
+    officeRefs[office.agent] = {
+      floor: { ctx: floorCtx, tex: floorTex },
+      art: { ctx: artCtx, tex: artTex },
+      plaque: { ctx: plaqueCtx, tex: plaqueTex },
+      plants,
+    };
   }
+  return officeRefs;
 }
 
 export function buildWorld(scene) {
@@ -930,7 +1079,7 @@ export function buildWorld(scene) {
 
   // Sala de conferencias, oficinas privadas y sus placas
   refs.conferenceScreen = addConferenceRoom(scene, glassMat, addPane, addPost, addRail, glassH);
-  addOffices(scene, glassMat, addPane, addPost, addRail, glassH);
+  const officeRefs = addOffices(scene, glassMat, addPane, addPost, addRail, glassH);
 
   // ---------- Rincón del café ----------
   addCredenza(scene, refs.steam);
@@ -1032,5 +1181,25 @@ export function buildWorld(scene) {
     screen.texture.needsUpdate = true;
   }
 
-  return { ...refs, sun, update, setProjectName, drawConferenceScreen };
+  /** Aplica la personalización de cada oficina (tema, planta, cuadro y placa). */
+  function applyOfficeStyles(styles = {}) {
+    for (const [agentId, office] of Object.entries(officeRefs)) {
+      const cfg = AGENTS[agentId];
+      if (!cfg || !office) continue;
+      const style = resolveOfficeStyle(styles ? styles[agentId] : null);
+      const color = officeStyleColor(style, cfg.color);
+      TX.drawOfficeFloorCanvas(office.floor.ctx, 512, 352, color);
+      office.floor.tex.needsUpdate = true;
+      TX.drawOfficeArtCanvas(office.art.ctx, 256, 336, cfg.label, cfg.role, color, style.art);
+      office.art.tex.needsUpdate = true;
+      TX.drawOfficePlaqueCanvas(office.plaque.ctx, 512, 128, cfg.label, cfg.role, color);
+      office.plaque.tex.needsUpdate = true;
+      for (const [type, plant] of Object.entries(office.plants)) {
+        plant.visible = type === style.plant;
+      }
+    }
+  }
+  applyOfficeStyles({});
+
+  return { ...refs, sun, update, setProjectName, drawConferenceScreen, applyOfficeStyles };
 }

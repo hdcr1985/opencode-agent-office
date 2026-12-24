@@ -5,10 +5,11 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { AGENTS, AGENT_ORDER, EXTRA_COLORS, EXTRA_SEATS, AVATAR_OFFSET, seatForAgent } from "./config.js";
 import { buildWorld } from "./world.js";
-import { createAgentRig } from "./avatars.js";
+import { createAgentRig, setDeskToy } from "./avatars.js";
 import { createSimulation } from "./sim.js";
 import { drawMonitorScreen } from "./textures.js";
 import { getAgentProfile } from "../agents-data.js";
+import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_THEMES, OFFICE_PLANTS, OFFICE_ARTS, OFFICE_TOYS } from "../office-style.mjs";
 
 const FEED_ICONS = {
   tool: "▶",
@@ -21,6 +22,12 @@ const FEED_ICONS = {
   leave: "−",
   say: "💬",
   chat: "💬",
+  meeting: "📋",
+  proposal: "💡",
+  office: "🎨",
+  execution: "⚙️",
+  "execution-done": "✅",
+  "execution-error": "⚠️",
   info: "•",
 };
 
@@ -48,6 +55,7 @@ const meetingBtn = document.getElementById("meetingBtn");
 const proposalsEl = document.getElementById("proposals");
 const meetingStatusEl = document.getElementById("meetingStatus");
 const proposalCountEl = document.getElementById("proposalCount");
+const autonomyToggle = document.getElementById("autonomyToggle");
 
 /* ---------- Estado cliente ---------- */
 function emptyProject() {
@@ -66,6 +74,10 @@ function emptyProject() {
     meeting: null,
     lastMeetingAt: 0,
     proposals: [],
+    officeStyles: {},
+    officeCustomizing: false,
+    autonomy: false,
+    execution: null,
   };
 }
 
@@ -359,7 +371,7 @@ function updateRigVisuals(tSec, tMs, nowPerf, dt, grouped) {
     // burbuja
     const chatter = serverState.chatter && serverState.chatter[rig.id];
     const chatterActive = chatter && chatter.until > nowEpoch;
-    const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : "chat";
+    const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : chatter && chatter.context === "office" ? "office" : "chat";
     const chatterKey = `chat:${chatterTone}:${chatter ? chatter.text : ""}`;
     let mode = "hidden";
     let text = "";
@@ -615,10 +627,12 @@ function resetSceneForProject() {
   chatterSpeakerIndex.clear();
   lastChatterTick = 0;
   conferenceScreenKey = "";
+  officeStylesKey = "";
   sim.resetAll();
   ensureRigs(serverState.sessions || []);
   sim.setSessions(serverState.sessions || []);
   sim.setMeeting(serverState.meeting || null);
+  applyOfficeStylesToScene(true);
   renderRoster();
 }
 
@@ -641,6 +655,26 @@ function updateConferenceScreen() {
   if (key === conferenceScreenKey) return;
   conferenceScreenKey = key;
   world.drawConferenceScreen({ project: serverState.project || "", meeting, proposals });
+}
+
+/* ---------- Personalización de oficinas (tema, planta, cuadro y objeto) ---------- */
+let officeStylesKey = "";
+function applyOfficeStylesToScene(force = false) {
+  const styles = serverState.officeStyles || {};
+  const key = `${serverState.id || ""}|${JSON.stringify(styles)}`;
+  if (!force && key === officeStylesKey) return;
+  officeStylesKey = key;
+  if (typeof world.applyOfficeStyles === "function") world.applyOfficeStyles(styles);
+  for (const rig of rigs.values()) {
+    const cfg = AGENTS[rig.id] || rig.cfg;
+    const style = resolveOfficeStyle(styles[rig.id]);
+    const color = officeStyleColor(style, cfg.color);
+    if (rig.accentMat) {
+      rig.accentMat.color.set(color);
+      if (rig.accentMat.emissive) rig.accentMat.emissive.set(color);
+    }
+    setDeskToy(rig, style.toy);
+  }
 }
 
 /* ---------- Charlas de descanso (fijas o por IA) ---------- */
@@ -933,7 +967,72 @@ function renderAgentDetail() {
   const limits = adEl("ul", "");
   profile.limits.forEach((limit) => limits.append(adEl("li", "", limit)));
   section("Restricciones", limits);
+  const officeStyle = resolveOfficeStyle((serverState.officeStyles || {})[id]);
+  const officeBox = adEl("div", "ad-office");
+  officeBox.append(adEl("p", "", `🎨 ${describeOfficeStyle(officeStyle)}`));
+  const customizeBtn = adEl(
+    "button",
+    "ad-action-btn",
+    serverState.officeCustomizing || customizingAgent === id ? "⏳ Personalizando…" : "🎨 Personalizar oficina",
+  );
+  customizeBtn.type = "button";
+  customizeBtn.disabled = Boolean(serverState.officeCustomizing) || customizingAgent === id || !serverState.id;
+  customizeBtn.title =
+    "El agente elige un nuevo tema, planta, cuadro y objeto para su oficina (con IA en modo IA; preset local sin costo en modo Fijas)";
+  customizeBtn.addEventListener("click", () => customizeOffice(id));
+  officeBox.append(customizeBtn);
+  section("Su oficina", officeBox);
   section("Entregable", adEl("p", "", profile.deliverable));
+}
+
+let customizingAgent = null;
+
+async function customizeOffice(agent) {
+  if (!selectedProjectId || customizingAgent) return;
+  customizingAgent = agent;
+  renderAgentDetail();
+  try {
+    await fetch("/office/customize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, agent }),
+    });
+  } catch {
+    /* ignore */
+  } finally {
+    customizingAgent = null;
+    renderAgentDetail();
+  }
+}
+
+async function executeProposal(proposalId) {
+  if (!selectedProjectId) return;
+  try {
+    const response = await fetch("/proposals/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, proposalId }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      console.warn("No se pudo ejecutar la mejora:", data.error || response.status);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+async function cancelExecution() {
+  if (!selectedProjectId) return;
+  try {
+    await fetch("/proposals/cancel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId }),
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 function renderChatterControl() {
@@ -954,6 +1053,12 @@ function renderMeetingUI() {
     meetingBtn.title = active
       ? "Terminar la reunión en curso y enviar a los agentes de vuelta a sus oficinas"
       : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
+  }
+  if (autonomyToggle) {
+    autonomyToggle.disabled = !serverState.id;
+    autonomyToggle.checked = Boolean(serverState.autonomy);
+    const row = autonomyToggle.closest(".autonomy-row");
+    if (row) row.classList.toggle("is-on", Boolean(serverState.autonomy));
   }
   renderProposals();
 }
@@ -981,6 +1086,20 @@ function renderProposals() {
       sub.textContent = `${count} agente${count === 1 ? "" : "s"} en la sala de conferencias${
         meeting.mode === "ai" ? " · investigando con IA" : " · investigación local"
       }${meeting.current ? ` · habla ${agentLabel(meeting.current.speaker)}` : ""}`;
+      meetingStatusEl.append(title, sub);
+    } else if (serverState.execution) {
+      const execution = serverState.execution;
+      meetingStatusEl.hidden = false;
+      meetingStatusEl.className = "meeting-status is-execution";
+      meetingStatusEl.textContent = "";
+      const title = document.createElement("div");
+      title.className = "meeting-status-title";
+      title.textContent = `⚙️ Ejecutando mejora: ${execution.proposalTitle || "propuesta"}`;
+      const sub = document.createElement("div");
+      sub.className = "meeting-status-sub";
+      sub.textContent = `${agentLabel(execution.agent)} trabajando en el proyecto · ${
+        execution.auto ? "autonomía" : "orden manual"
+      } · los cambios se aplican en el proyecto`;
       meetingStatusEl.append(title, sub);
     } else if (meeting && meeting.phase === "ended" && meeting.topic) {
       meetingStatusEl.hidden = false;
@@ -1061,6 +1180,58 @@ function renderProposals() {
       tag.textContent = "Propuesta de la reunión actual";
       li.append(tag);
     }
+
+    const status = proposal.status || "propuesta";
+    const isRunning = status === "en_curso";
+    const isDone = status === "ejecutada";
+    const isError = status === "error";
+    if (isDone || isError || isRunning) {
+      const statusRow = document.createElement("div");
+      statusRow.className = "proposal-status-row";
+      const statusTag = document.createElement("span");
+      statusTag.className = `proposal-status ${isDone ? "is-done" : isError ? "is-error" : "is-running"}`;
+      statusTag.textContent = isDone ? "✅ Ejecutada" : isError ? "⚠ No se pudo ejecutar" : "⏳ Ejecutando…";
+      statusRow.append(statusTag);
+      li.append(statusRow);
+    }
+    if (isDone && proposal.executionSummary) {
+      const summary = document.createElement("p");
+      summary.className = "proposal-summary";
+      summary.textContent = proposal.executionSummary;
+      li.append(summary);
+    }
+    if (isError && proposal.executionError) {
+      const errorEl = document.createElement("p");
+      errorEl.className = "proposal-error";
+      errorEl.textContent = proposal.executionError;
+      li.append(errorEl);
+    }
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "proposal-actions-row";
+    if (isRunning) {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "proposal-btn proposal-btn--stop";
+      stopBtn.textContent = "■ Detener";
+      stopBtn.title = "Interrumpir la ejecución de esta mejora";
+      stopBtn.addEventListener("click", () => cancelExecution());
+      actionsRow.append(stopBtn);
+    } else if (!isDone) {
+      const execBtn = document.createElement("button");
+      execBtn.type = "button";
+      execBtn.className = "proposal-btn proposal-btn--run";
+      execBtn.textContent = isError ? "↻ Reintentar ejecución" : "▶ Ejecutar mejora";
+      execBtn.title =
+        "El agente responsable implementa esta mejora en el proyecto con OpenCode (consume tokens y modifica archivos; no hace commit)";
+      if (serverState.execution) {
+        execBtn.disabled = true;
+        execBtn.title = "Ya hay una mejora en ejecución en este proyecto";
+      }
+      execBtn.addEventListener("click", () => executeProposal(proposal.id));
+      actionsRow.append(execBtn);
+    }
+    if (actionsRow.children.length) li.append(actionsRow);
+
     proposalsEl.append(li);
   }
   if (proposals.length > 8) {
@@ -1173,6 +1344,29 @@ chatterSelect.addEventListener("change", () => {
   }).catch(() => {});
 });
 
+if (autonomyToggle) {
+  autonomyToggle.addEventListener("change", () => {
+    if (!selectedProjectId) return;
+    const enabled = autonomyToggle.checked;
+    if (enabled) {
+      const ok = window.confirm(
+        "Autonomía: los agentes van a ejecutar las propuestas pendientes en el proyecto usando OpenCode.\n\nEsto consume tokens y modifica archivos del proyecto (sin hacer commit). ¿Activar?",
+      );
+      if (!ok) {
+        autonomyToggle.checked = false;
+        return;
+      }
+    }
+    serverState = { ...serverState, autonomy: enabled };
+    renderMeetingUI();
+    fetch("/settings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, autonomy: enabled }),
+    }).catch(() => {});
+  });
+}
+
 if (meetingBtn) {
   meetingBtn.addEventListener("click", async () => {
     if (!selectedProjectId || meetingBtn.disabled) return;
@@ -1275,6 +1469,7 @@ function loop(nowPerf) {
   updatePulses(tSec);
   updateChatterDirector(nowPerf);
   updateConferenceScreen();
+  applyOfficeStylesToScene();
 
   const selOpacity = 0.7 + Math.sin(tSec * 4.5) * 0.22;
   for (const rig of rigs.values()) {
@@ -1316,6 +1511,29 @@ function maybeAutoMeeting() {
   }).catch(() => {});
 }
 
+/* ---------- Personalización automática inicial de las oficinas ---------- */
+let lastAutoOfficeAttempt = 0;
+
+function maybeAutoOffice() {
+  if (!selectedProjectId || !serverState.id) return;
+  if (!serverConnected) return;
+  if (document.visibilityState !== "visible") return;
+  if ((serverState.chatterMode || "fixed") === "off") return;
+  if (serverState.officeCustomizing) return;
+  const nowMs = Date.now();
+  if (nowMs - PAGE_STARTED_AT < 25_000) return;
+  if (nowMs - lastAutoOfficeAttempt < 60_000) return;
+  const styles = serverState.officeStyles || {};
+  const missing = AGENT_ORDER.some((id) => !styles[id]);
+  if (!missing) return;
+  lastAutoOfficeAttempt = nowMs;
+  fetch("/office/customize", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectId: selectedProjectId, all: true, auto: true }),
+  }).catch(() => {});
+}
+
 setInterval(() => {
   renderRoster();
   renderAgentDetail();
@@ -1323,6 +1541,7 @@ setInterval(() => {
   renderMeetingUI();
   updateConnection();
   maybeAutoMeeting();
+  maybeAutoOffice();
 }, 800);
 
 renderProjectOptions();

@@ -44,7 +44,7 @@
           </div>
           <div class="stage-footer">
             <p class="stage-hint">
-              Cada agente tiene su oficina de vidrio. Cuando están inactivos salen a tomar café, jugar al foosball o descansar; y cada tanto se reúnen en la sala de conferencias para investigar el proyecto y proponer mejoras.
+              Cada agente personaliza su oficina de vidrio y se reúne en la sala de conferencias para proponer mejoras; con el botón de cada propuesta (o la autonomía) puede ejecutarla de verdad en el proyecto.
             </p>
             <div class="legend" aria-label="Estados de los agentes">
               <span><i class="lg lg--working"></i>Trabajando</span>
@@ -73,6 +73,10 @@
               <span id="proposalCount" class="muted"></span>
             </div>
             <div id="meetingStatus" class="meeting-status" hidden></div>
+            <label class="autonomy-row" title="Si está activo, los agentes ejecutan solos las propuestas pendientes en el proyecto con OpenCode (consume tokens y modifica archivos; no hace commit)">
+              <input type="checkbox" id="autonomyToggle" />
+              <span>🤖 Autonomía: los agentes ejecutan las propuestas por su cuenta</span>
+            </label>
             <ul id="proposals" class="proposals" aria-live="polite"></ul>
           </section>
 

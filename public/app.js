@@ -1,5 +1,6 @@
 /* Agent Office · visualizador 2D (sin dependencias externas) */
 import { getAgentProfile } from "./agents-data.js";
+import { resolveOfficeStyle, officeStyleColor, describeOfficeStyle, OFFICE_TOY_EMOJI } from "./office-style.mjs";
 
 const W = 1920;
 const H = 1200;
@@ -108,6 +109,10 @@ const FEED_ICONS = {
   chat: "💬",
   meeting: "📋",
   proposal: "💡",
+  office: "🎨",
+  execution: "⚙️",
+  "execution-done": "✅",
+  "execution-error": "⚠️",
   info: "•",
 };
 
@@ -164,6 +169,7 @@ const BUBBLE_TONES = {
   speech: { bg: "#eef2ff", fg: "#1e293b", border: null },
   chat: { bg: "#ecfeff", fg: "#155e75", border: "#67e8f9" },
   meeting: { bg: "#fff7ed", fg: "#7c2d12", border: "#fdba74" },
+  office: { bg: "#fdf2f8", fg: "#831843", border: "#f9a8d4" },
   info: { bg: "#ffffff", fg: "#0f172a", border: null },
 };
 
@@ -184,6 +190,10 @@ function emptyProject() {
     meeting: null,
     lastMeetingAt: 0,
     proposals: [],
+    officeStyles: {},
+    officeCustomizing: false,
+    autonomy: false,
+    execution: null,
   };
 }
 
@@ -232,6 +242,7 @@ const meetingBtn = document.getElementById("meetingBtn");
 const proposalsEl = document.getElementById("proposals");
 const meetingStatusEl = document.getElementById("meetingStatus");
 const proposalCountEl = document.getElementById("proposalCount");
+const autonomyToggle = document.getElementById("autonomyToggle");
 
 /* ---------- Utilidades ---------- */
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -871,6 +882,309 @@ function drawWaterCooler2D(c, x, y) {
   c.restore();
 }
 
+/* ---------- Variantes de planta y mini cuadros para las oficinas 2D ---------- */
+function drawPlant2D(c, x, y, scale, type = "monstera") {
+  if (!type || type === "monstera") {
+    drawPlant(c, x, y, scale);
+    return;
+  }
+  if (type === "ninguna") return;
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const pot = () => {
+    c.fillStyle = "rgba(15,23,42,.14)";
+    c.beginPath();
+    c.ellipse(0, 46, 26, 7, 0, 0, Math.PI * 2);
+    c.fill();
+    const g = c.createLinearGradient(-20, 14, 20, 48);
+    g.addColorStop(0, "#e08a45");
+    g.addColorStop(1, "#b45309");
+    c.beginPath();
+    c.moveTo(-20, 16);
+    c.lineTo(20, 16);
+    c.lineTo(15, 46);
+    c.lineTo(-15, 46);
+    c.closePath();
+    c.fillStyle = g;
+    c.fill();
+    c.strokeStyle = "rgba(120,53,15,.4)";
+    c.lineWidth = 1.5;
+    c.stroke();
+    rr(c, -23, 11, 46, 9, 4);
+    c.fillStyle = "#f0a35a";
+    c.fill();
+    c.strokeStyle = "rgba(120,53,15,.35)";
+    c.stroke();
+  };
+  if (type === "cactus") {
+    pot();
+    const g = c.createLinearGradient(-14, 0, 14, 0);
+    g.addColorStop(0, "#16a34a");
+    g.addColorStop(0.5, "#4ade80");
+    g.addColorStop(1, "#15803d");
+    rr(c, -14, -48, 28, 62, 14);
+    c.fillStyle = g;
+    c.fill();
+    c.strokeStyle = "#166534";
+    c.lineWidth = 1.5;
+    c.stroke();
+    rr(c, -30, -28, 16, 10, 5);
+    c.fillStyle = "#22c55e";
+    c.fill();
+    c.stroke();
+    rr(c, -30, -48, 10, 26, 5);
+    c.fillStyle = "#22c55e";
+    c.fill();
+    c.stroke();
+    rr(c, 14, -22, 16, 10, 5);
+    c.fillStyle = "#22c55e";
+    c.fill();
+    c.stroke();
+    rr(c, 20, -40, 10, 24, 5);
+    c.fillStyle = "#22c55e";
+    c.fill();
+    c.stroke();
+    c.beginPath();
+    c.arc(0, -52, 8, 0, Math.PI * 2);
+    c.fillStyle = "#f472b6";
+    c.fill();
+    c.beginPath();
+    c.arc(4, -57, 4.5, 0, Math.PI * 2);
+    c.fillStyle = "#fbcfe8";
+    c.fill();
+  } else if (type === "helecho") {
+    pot();
+    for (let i = 0; i < 9; i++) {
+      const a = -1.15 + (i / 8) * 2.3;
+      c.save();
+      c.translate(Math.sin(a) * 10, 8);
+      c.rotate(a * 0.75);
+      const len = 62 - Math.abs(a) * 14;
+      c.beginPath();
+      c.ellipse(0, -len / 2, 7.5, len / 2, 0, 0, Math.PI * 2);
+      c.fillStyle = i % 2 ? "#16a34a" : "#22c55e";
+      c.fill();
+      c.strokeStyle = "rgba(20,83,45,.35)";
+      c.lineWidth = 1.2;
+      c.stroke();
+      c.restore();
+    }
+  } else if (type === "bambu") {
+    pot();
+    const stalks = [
+      [-10, 118],
+      [4, 96],
+      [14, 130],
+    ];
+    stalks.forEach(([sx, h], i) => {
+      rr(c, sx - 4, 12 - h, 8, h, 4);
+      c.fillStyle = i % 2 ? "#16a34a" : "#22c55e";
+      c.fill();
+      c.strokeStyle = "#166534";
+      c.lineWidth = 1.2;
+      c.stroke();
+      c.strokeStyle = "rgba(20,83,45,.5)";
+      for (let k = 1; k < 4; k++) {
+        const yy = 12 - h + (h * k) / 4;
+        c.beginPath();
+        c.moveTo(sx - 4, yy);
+        c.lineTo(sx + 4, yy);
+        c.stroke();
+      }
+      for (let k = 0; k < 2; k++) {
+        c.save();
+        c.translate(sx, 12 - h + 12 + k * 22);
+        c.rotate((i % 2 ? -1 : 1) * (0.7 + k * 0.25));
+        c.beginPath();
+        c.ellipse(13, 0, 14, 4.5, 0, 0, Math.PI * 2);
+        c.fillStyle = k % 2 ? "#4ade80" : "#22c55e";
+        c.fill();
+        c.restore();
+      }
+    });
+  } else if (type === "bonsai") {
+    c.fillStyle = "rgba(15,23,42,.14)";
+    c.beginPath();
+    c.ellipse(0, 40, 38, 7, 0, 0, Math.PI * 2);
+    c.fill();
+    rr(c, -34, 8, 68, 22, 7);
+    const potG = c.createLinearGradient(0, 8, 0, 30);
+    potG.addColorStop(0, "#e08a45");
+    potG.addColorStop(1, "#b45309");
+    c.fillStyle = potG;
+    c.fill();
+    c.strokeStyle = "rgba(120,53,15,.4)";
+    c.lineWidth = 1.5;
+    c.stroke();
+    rr(c, -29, 10, 58, 6, 3);
+    c.fillStyle = "#5b3a24";
+    c.fill();
+    c.strokeStyle = "#6b4526";
+    c.lineWidth = 7;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(-6, 10);
+    c.quadraticCurveTo(-14, -12, 2, -30);
+    c.stroke();
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.moveTo(0, -22);
+    c.quadraticCurveTo(16, -28, 24, -38);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-2, -16);
+    c.quadraticCurveTo(-18, -24, -24, -34);
+    c.stroke();
+    for (const [cx2, cy2, rx, ry, col] of [
+      [-22, -42, 20, 11, "#15803d"],
+      [2, -42, 24, 12, "#22c55e"],
+      [24, -42, 18, 10, "#16a34a"],
+    ]) {
+      c.beginPath();
+      c.ellipse(cx2, cy2, rx, ry, 0, 0, Math.PI * 2);
+      c.fillStyle = col;
+      c.fill();
+      c.strokeStyle = "rgba(20,83,45,.4)";
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+function drawMiniArt2D(c, cx, cy, art, color) {
+  const w = 42;
+  const h = 48;
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+  c.save();
+  c.shadowColor = "rgba(2,6,23,.3)";
+  c.shadowBlur = 8;
+  c.shadowOffsetY = 3;
+  rr(c, x - 3, y - 3, w + 6, h + 6, 6);
+  c.fillStyle = "#5e3d22";
+  c.fill();
+  c.shadowColor = "transparent";
+  c.save();
+  rr(c, x, y, w, h, 4);
+  c.clip();
+  if (art === "paisaje") {
+    const sky = c.createLinearGradient(0, y, 0, y + h);
+    sky.addColorStop(0, "#2563eb");
+    sky.addColorStop(0.6, "#7dd3fc");
+    sky.addColorStop(1, "#fde68a");
+    c.fillStyle = sky;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = "#fff7d6";
+    c.beginPath();
+    c.arc(x + w - 11, y + 12, 5, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#0f766e";
+    c.beginPath();
+    c.moveTo(x, y + h);
+    c.lineTo(x + 13, y + 24);
+    c.lineTo(x + 27, y + h);
+    c.closePath();
+    c.fill();
+    c.fillStyle = "#115e59";
+    c.beginPath();
+    c.moveTo(x + 14, y + h);
+    c.lineTo(x + 30, y + 20);
+    c.lineTo(x + w, y + h);
+    c.closePath();
+    c.fill();
+  } else if (art === "espacio") {
+    const bg = c.createLinearGradient(x, y, x + w, y + h);
+    bg.addColorStop(0, "#0b1030");
+    bg.addColorStop(1, "#312e81");
+    c.fillStyle = bg;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = withAlpha(color, 0.95);
+    c.beginPath();
+    c.arc(x + w / 2, y + h / 2, 10, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = "rgba(226,232,240,.8)";
+    c.lineWidth = 2.4;
+    c.beginPath();
+    c.ellipse(x + w / 2, y + h / 2, 17, 5, -0.4, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = "rgba(255,255,255,.85)";
+    for (const [sx, sy] of [[8, 9], [32, 12], [12, 38], [33, 36]]) c.fillRect(x + sx, y + sy, 2, 2);
+  } else if (art === "codigo") {
+    c.fillStyle = "#0b1220";
+    c.fillRect(x, y, w, h);
+    const tones = [color, "#7dd3fc", "#86efac", "#fbbf24"];
+    for (let i = 0; i < 5; i++) {
+      rr(c, x + 6 + (i % 2) * 5, y + 10 + i * 7, (w - 18) * (0.75 - (i % 3) * 0.15), 3.5, 1.8);
+      c.fillStyle = tones[i % tones.length];
+      c.fill();
+    }
+  } else if (art === "cafe") {
+    const bg = c.createLinearGradient(0, y, 0, y + h);
+    bg.addColorStop(0, "#faf5ec");
+    bg.addColorStop(1, "#ead9c0");
+    c.fillStyle = bg;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = color;
+    rr(c, x + 9, y + 23, 24, 16, 4);
+    c.fill();
+    c.fillStyle = "#ffffff";
+    rr(c, x + 7, y + 20, 28, 5, 2.5);
+    c.fill();
+    c.strokeStyle = "rgba(120,113,108,.65)";
+    c.lineWidth = 2;
+    c.lineCap = "round";
+    for (const dx of [-5, 0, 5]) {
+      c.beginPath();
+      c.moveTo(x + 21 + dx, y + 16);
+      c.quadraticCurveTo(x + 18 + dx, y + 11, x + 21 + dx, y + 7);
+      c.stroke();
+    }
+  } else if (art === "frase") {
+    const bg = c.createLinearGradient(x, y, x + w, y + h);
+    bg.addColorStop(0, "#101d3a");
+    bg.addColorStop(1, withAlpha(color, 0.75));
+    c.fillStyle = bg;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = color;
+    c.font = `900 34px Georgia, serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("“", x + w / 2, y + 14);
+    for (const [ly, ratio] of [[30, 0.8], [37, 0.62], [44, 0.7]]) {
+      rr(c, x + 7, y + ly - 6, (w - 14) * ratio, 3.2, 1.6);
+      c.fillStyle = "rgba(248,250,252,.88)";
+      c.fill();
+    }
+  } else {
+    c.fillStyle = "#0e1b36";
+    c.fillRect(x, y, w, h);
+    const bg = c.createLinearGradient(x, y, x + w, y + h);
+    bg.addColorStop(0, withAlpha(color, 0.65));
+    bg.addColorStop(1, "rgba(14,27,54,.9)");
+    c.fillStyle = bg;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = color;
+    rr(c, x + 7, y + 8, 14, 3, 1.5);
+    c.fill();
+    c.fillStyle = "#f8fafc";
+    rr(c, x + 7, y + 18, 28, 4, 2);
+    c.fill();
+    rr(c, x + 7, y + 26, 20, 4, 2);
+    c.fill();
+    c.fillStyle = "rgba(186,214,255,.88)";
+    rr(c, x + 7, y + 36, 16, 3, 1.5);
+    c.fill();
+  }
+  c.restore();
+  rr(c, x, y, w, h, 4);
+  c.strokeStyle = "rgba(255,255,255,.35)";
+  c.lineWidth = 1.2;
+  c.stroke();
+  c.restore();
+}
+
 function drawPlaque2D(c, centerX, y, label, color, width = 170) {
   const x = centerX - width / 2;
   c.save();
@@ -913,9 +1227,12 @@ function drawOfficeChair(c, x, y) {
 }
 
 function drawOfficesStatic(c) {
-  // Fondo de cada oficina (alfombra clara con borde del color del agente)
+  const styles = serverState.officeStyles || {};
+  // Fondo de cada oficina (alfombra clara con borde del tema elegido)
   for (const cell of OFFICE_CELLS) {
     const cfg = AGENTS[cell.agent];
+    const style = resolveOfficeStyle(styles[cell.agent]);
+    const accent = officeStyleColor(style, cfg.color);
     const w = cell.x1 - cell.x0 - 16;
     rr(c, cell.x0 + 8, cell.y0 + 6, w, 188, 16);
     const floor = c.createLinearGradient(0, cell.y0, 0, cell.y1);
@@ -924,14 +1241,14 @@ function drawOfficesStatic(c) {
     c.fillStyle = floor;
     c.fill();
     const glow = c.createLinearGradient(cell.x0, 0, cell.x1, 0);
-    glow.addColorStop(0, withAlpha(cfg.color, 0.16));
-    glow.addColorStop(0.5, withAlpha(cfg.color, 0.03));
-    glow.addColorStop(1, withAlpha(cfg.color, 0.16));
+    glow.addColorStop(0, withAlpha(accent, 0.2));
+    glow.addColorStop(0.5, withAlpha(accent, 0.03));
+    glow.addColorStop(1, withAlpha(accent, 0.2));
     rr(c, cell.x0 + 8, cell.y0 + 6, w, 188, 16);
     c.fillStyle = glow;
     c.fill();
     rr(c, cell.x0 + 8, cell.y0 + 6, w, 188, 16);
-    c.strokeStyle = withAlpha(cfg.color, 0.55);
+    c.strokeStyle = withAlpha(accent, 0.6);
     c.lineWidth = 2.4;
     c.stroke();
     rr(c, cell.x0 + 20, cell.y0 + 18, w - 24, 164, 11);
@@ -939,7 +1256,9 @@ function drawOfficesStatic(c) {
     c.lineWidth = 1.4;
     c.stroke();
     const plantX = cell.side === "left" ? cell.x0 + 42 : cell.x1 - 42;
-    drawPlant(c, plantX, cell.y1 - 34, 0.4);
+    drawPlant2D(c, plantX, cell.y1 - 34, 0.4, style.plant);
+    const artX = cell.side === "left" ? cell.x1 - 42 : cell.x0 + 42;
+    drawMiniArt2D(c, artX, cell.y0 + 46, style.art, accent);
   }
 
   // Particiones horizontales de vidrio entre oficinas y al frente
@@ -978,7 +1297,9 @@ function drawOfficesStatic(c) {
   // Placas con nombre y rol montadas sobre la partición de vidrio superior de cada oficina
   for (const cell of OFFICE_CELLS) {
     const cfg = AGENTS[cell.agent];
-    drawPlaque2D(c, (cell.x0 + cell.x1) / 2, cell.y0 - 13, `${cfg.label} · ${cfg.role}`, cfg.color, 286);
+    const style = resolveOfficeStyle(styles[cell.agent]);
+    const accent = officeStyleColor(style, cfg.color);
+    drawPlaque2D(c, (cell.x0 + cell.x1) / 2, cell.y0 - 13, `${cfg.label} · ${cfg.role}`, accent, 286);
   }
 }
 
@@ -1703,7 +2024,16 @@ function buildBackground() {
   return off;
 }
 
-const bgCanvas = buildBackground();
+let bgCanvas = buildBackground();
+let officeStyleKey2D = JSON.stringify(serverState.officeStyles || {});
+
+/** Reconstruye el fondo (oficinas personalizadas) solo cuando cambian los estilos. */
+function refreshBackgroundIfNeeded() {
+  const key = JSON.stringify(serverState.officeStyles || {});
+  if (key === officeStyleKey2D) return;
+  officeStyleKey2D = key;
+  bgCanvas = buildBackground();
+}
 
 /* ---------- Datos derivados ---------- */
 function rankSession(session) {
@@ -2319,6 +2649,8 @@ function drawDesk(c, st, t) {
   const { x, y } = st.desk;
   const cfg = st.cfg;
   const session = st.session;
+  const officeStyle = resolveOfficeStyle((serverState.officeStyles || {})[st.id]);
+  const accent = officeStyleColor(officeStyle, cfg.color);
 
   // sombras
   c.fillStyle = "rgba(15,23,42,.16)";
@@ -2365,8 +2697,19 @@ function drawDesk(c, st, t) {
   c.fillRect(x - 115, y - 21, 230, 2);
   c.restore();
   rr(c, x - 106, y - 22, 212, 4, 2);
-  c.fillStyle = withAlpha(cfg.color, 0.9);
+  c.fillStyle = withAlpha(accent, 0.9);
   c.fill();
+
+  // objeto personalizado del escritorio
+  const toyEmoji = OFFICE_TOY_EMOJI[officeStyle.toy] || "";
+  if (toyEmoji) {
+    c.save();
+    c.font = `22px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(toyEmoji, x - 72, y - 10);
+    c.restore();
+  }
 
   // pie del monitor
   rr(c, x + 55, y - 12, 20, 9, 3);
@@ -2380,7 +2723,7 @@ function drawDesk(c, st, t) {
   // monitor
   c.save();
   if (session && session.status === "working") {
-    c.shadowColor = cfg.color;
+    c.shadowColor = accent;
     c.shadowBlur = 22;
   } else if (session && session.status === "waiting") {
     c.shadowColor = "#f59e0b";
@@ -2440,14 +2783,14 @@ function drawDesk(c, st, t) {
   c.stroke();
   c.beginPath();
   c.arc(x + 22, y + 10, 4.5, 0, Math.PI * 2);
-  c.fillStyle = withAlpha(cfg.color, 0.85);
+  c.fillStyle = withAlpha(accent, 0.85);
   c.fill();
 
   // identificador del escritorio
   const plateY = y + 30;
   c.beginPath();
   c.arc(x - 98, plateY, 4, 0, Math.PI * 2);
-  c.fillStyle = cfg.color;
+  c.fillStyle = accent;
   c.fill();
   c.textAlign = "left";
   c.textBaseline = "middle";
@@ -2612,7 +2955,7 @@ function drawOverlay(c, st, t, nowEpoch) {
   const ax = x - 34;
   const chatter = serverState.chatter && serverState.chatter[st.id];
   const chatterActive = chatter && chatter.until > nowEpoch && st.mode !== "conference";
-  const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : "chat";
+  const chatterTone = chatter && chatter.context === "meeting" ? "meeting" : chatter && chatter.context === "office" ? "office" : "chat";
 
   if (session) {
     const bubbleVisible = session.bubble && (session.bubbleUntil === 0 || session.bubbleUntil > nowEpoch);
@@ -3031,6 +3374,7 @@ function frame(t) {
   const oy = (cssH - H * scale) / 2;
   c.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
 
+  refreshBackgroundIfNeeded();
   if (bgCanvas) c.drawImage(bgCanvas, 0, 0, W, H);
   drawAmbient(c, t, active);
   drawSign(c, serverState.project || "");
@@ -3246,7 +3590,72 @@ function renderAgentDetail() {
   const limits = adEl("ul", "");
   profile.limits.forEach((limit) => limits.append(adEl("li", "", limit)));
   section("Restricciones", limits);
+  const officeStyle = resolveOfficeStyle((serverState.officeStyles || {})[id]);
+  const officeBox = adEl("div", "ad-office");
+  officeBox.append(adEl("p", "", `🎨 ${describeOfficeStyle(officeStyle)}`));
+  const customizeBtn = adEl(
+    "button",
+    "ad-action-btn",
+    serverState.officeCustomizing || customizingAgent === id ? "⏳ Personalizando…" : "🎨 Personalizar oficina",
+  );
+  customizeBtn.type = "button";
+  customizeBtn.disabled = Boolean(serverState.officeCustomizing) || customizingAgent === id || !serverState.id;
+  customizeBtn.title =
+    "El agente elige un nuevo tema, planta, cuadro y objeto para su oficina (con IA en modo IA; preset local sin costo en modo Fijas)";
+  customizeBtn.addEventListener("click", () => customizeOffice(id));
+  officeBox.append(customizeBtn);
+  section("Su oficina", officeBox);
   section("Entregable", adEl("p", "", profile.deliverable));
+}
+
+let customizingAgent = null;
+
+async function customizeOffice(agent) {
+  if (!selectedProjectId || customizingAgent) return;
+  customizingAgent = agent;
+  renderAgentDetail();
+  try {
+    await fetch("/office/customize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, agent }),
+    });
+  } catch {
+    /* ignore */
+  } finally {
+    customizingAgent = null;
+    renderAgentDetail();
+  }
+}
+
+async function executeProposal(proposalId) {
+  if (!selectedProjectId) return;
+  try {
+    const response = await fetch("/proposals/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, proposalId }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      console.warn("No se pudo ejecutar la mejora:", data.error || response.status);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+async function cancelExecution() {
+  if (!selectedProjectId) return;
+  try {
+    await fetch("/proposals/cancel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId }),
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 function renderChatterControl() {
@@ -3267,6 +3676,12 @@ function renderMeetingUI() {
     meetingBtn.title = active
       ? "Terminar la reunión en curso"
       : "Convocar al equipo a la sala de conferencias para organizarse y proponer mejoras (con IA en modo IA; investigación local sin costo en modo Fijas)";
+  }
+  if (autonomyToggle) {
+    autonomyToggle.disabled = !serverState.id;
+    autonomyToggle.checked = Boolean(serverState.autonomy);
+    const row = autonomyToggle.closest(".autonomy-row");
+    if (row) row.classList.toggle("is-on", Boolean(serverState.autonomy));
   }
   renderProposals();
 }
@@ -3294,6 +3709,20 @@ function renderProposals() {
       sub.textContent = `${count} agente${count === 1 ? "" : "s"} en la sala de conferencias${
         meeting.mode === "ai" ? " · investigando con IA" : " · investigación local"
       }${current}`;
+      meetingStatusEl.append(title, sub);
+    } else if (serverState.execution) {
+      const execution = serverState.execution;
+      meetingStatusEl.hidden = false;
+      meetingStatusEl.className = "meeting-status is-execution";
+      meetingStatusEl.textContent = "";
+      const title = document.createElement("div");
+      title.className = "meeting-status-title";
+      title.textContent = `⚙️ Ejecutando mejora: ${execution.proposalTitle || "propuesta"}`;
+      const sub = document.createElement("div");
+      sub.className = "meeting-status-sub";
+      sub.textContent = `${agentInfo(execution.agent).label} trabajando en el proyecto · ${
+        execution.auto ? "autonomía" : "orden manual"
+      } · los cambios se aplican en el proyecto`;
       meetingStatusEl.append(title, sub);
     } else if (meeting && meeting.phase === "ended" && meeting.topic) {
       meetingStatusEl.hidden = false;
@@ -3374,6 +3803,58 @@ function renderProposals() {
       tag.textContent = "Propuesta de la reunión actual";
       li.append(tag);
     }
+
+    const status = proposal.status || "propuesta";
+    const isRunning = status === "en_curso";
+    const isDone = status === "ejecutada";
+    const isError = status === "error";
+    if (isDone || isError || isRunning) {
+      const statusRow = document.createElement("div");
+      statusRow.className = "proposal-status-row";
+      const statusTag = document.createElement("span");
+      statusTag.className = `proposal-status ${isDone ? "is-done" : isError ? "is-error" : "is-running"}`;
+      statusTag.textContent = isDone ? "✅ Ejecutada" : isError ? "⚠ No se pudo ejecutar" : "⏳ Ejecutando…";
+      statusRow.append(statusTag);
+      li.append(statusRow);
+    }
+    if (isDone && proposal.executionSummary) {
+      const summary = document.createElement("p");
+      summary.className = "proposal-summary";
+      summary.textContent = proposal.executionSummary;
+      li.append(summary);
+    }
+    if (isError && proposal.executionError) {
+      const errorEl = document.createElement("p");
+      errorEl.className = "proposal-error";
+      errorEl.textContent = proposal.executionError;
+      li.append(errorEl);
+    }
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "proposal-actions-row";
+    if (isRunning) {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "proposal-btn proposal-btn--stop";
+      stopBtn.textContent = "■ Detener";
+      stopBtn.title = "Interrumpir la ejecución de esta mejora";
+      stopBtn.addEventListener("click", () => cancelExecution());
+      actionsRow.append(stopBtn);
+    } else if (!isDone) {
+      const execBtn = document.createElement("button");
+      execBtn.type = "button";
+      execBtn.className = "proposal-btn proposal-btn--run";
+      execBtn.textContent = isError ? "↻ Reintentar ejecución" : "▶ Ejecutar mejora";
+      execBtn.title =
+        "El agente responsable implementa esta mejora en el proyecto con OpenCode (consume tokens y modifica archivos; no hace commit)";
+      if (serverState.execution) {
+        execBtn.disabled = true;
+        execBtn.title = "Ya hay una mejora en ejecución en este proyecto";
+      }
+      execBtn.addEventListener("click", () => executeProposal(proposal.id));
+      actionsRow.append(execBtn);
+    }
+    if (actionsRow.children.length) li.append(actionsRow);
+
     proposalsEl.append(li);
   }
   if (proposals.length > 8) {
@@ -3597,6 +4078,29 @@ projectSelect.addEventListener("change", () => {
   selectProject(projectSelect.value);
 });
 
+if (autonomyToggle) {
+  autonomyToggle.addEventListener("change", () => {
+    if (!selectedProjectId) return;
+    const enabled = autonomyToggle.checked;
+    if (enabled) {
+      const ok = window.confirm(
+        "Autonomía: los agentes van a ejecutar las propuestas pendientes en el proyecto usando OpenCode.\n\nEsto consume tokens y modifica archivos del proyecto (sin hacer commit). ¿Activar?",
+      );
+      if (!ok) {
+        autonomyToggle.checked = false;
+        return;
+      }
+    }
+    serverState = { ...serverState, autonomy: enabled };
+    renderMeetingUI();
+    fetch("/settings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: selectedProjectId, autonomy: enabled }),
+    }).catch(() => {});
+  });
+}
+
 if (meetingBtn) {
   meetingBtn.addEventListener("click", async () => {
     if (!selectedProjectId || meetingBtn.disabled) return;
@@ -3647,6 +4151,29 @@ function maybeAutoMeeting() {
   }).catch(() => {});
 }
 
+/* ---------- Personalización automática inicial de las oficinas ---------- */
+let lastAutoOfficeAttempt = 0;
+
+function maybeAutoOffice() {
+  if (!selectedProjectId || !serverState.id) return;
+  if (!serverConnected) return;
+  if (document.visibilityState !== "visible") return;
+  if ((serverState.chatterMode || "fixed") === "off") return;
+  if (serverState.officeCustomizing) return;
+  const nowMs = Date.now();
+  if (nowMs - PAGE_STARTED_AT < 25_000) return;
+  if (nowMs - lastAutoOfficeAttempt < 60_000) return;
+  const styles = serverState.officeStyles || {};
+  const missing = AGENT_ORDER.some((id) => !styles[id]);
+  if (!missing) return;
+  lastAutoOfficeAttempt = nowMs;
+  fetch("/office/customize", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectId: selectedProjectId, all: true, auto: true }),
+  }).catch(() => {});
+}
+
 demoBtn.addEventListener("click", async () => {
   demoBtn.disabled = true;
   try {
@@ -3675,6 +4202,7 @@ setInterval(() => {
   renderRoster();
   renderMeetingUI();
   maybeAutoMeeting();
+  maybeAutoOffice();
 }, 1000);
 renderProjectOptions();
 renderUI();

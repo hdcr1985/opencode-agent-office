@@ -127,108 +127,315 @@ export function makeGlassTexture() {
   });
 }
 
-/* ---------- Placa con nombre de la oficina ---------- */
+/* ---------- Placa con nombre de la oficina (se puede redibujar al personalizar) ---------- */
+export function drawOfficePlaqueCanvas(g, w, h, label, role, color) {
+  g.clearRect(0, 0, w, h);
+  rr(g, 6, 8, w - 12, h - 16, 24);
+  g.fillStyle = "rgba(7, 15, 32, 0.78)";
+  g.fill();
+  g.strokeStyle = "rgba(190, 220, 255, 0.4)";
+  g.lineWidth = 3;
+  g.stroke();
+  rr(g, 18, 24, 10, h - 48, 5);
+  g.fillStyle = color;
+  g.fill();
+  g.beginPath();
+  g.arc(64, h / 2, 13, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.fillStyle = "#f8fafc";
+  g.font = "800 36px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  g.fillText(label, 92, h / 2 - 16, 392);
+  g.fillStyle = "rgba(186, 214, 255, 0.94)";
+  g.font = "600 21px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+  g.fillText(role, 92, h / 2 + 24, 392);
+}
+
 export function makeOfficePlaqueTexture(label, role, color) {
-  return canvasTexture(512, 128, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    rr(g, 6, 8, w - 12, h - 16, 24);
-    g.fillStyle = "rgba(7, 15, 32, 0.78)";
-    g.fill();
-    g.strokeStyle = "rgba(190, 220, 255, 0.4)";
-    g.lineWidth = 3;
-    g.stroke();
-    rr(g, 18, 24, 10, h - 48, 5);
-    g.fillStyle = color;
-    g.fill();
-    g.beginPath();
-    g.arc(64, h / 2, 13, 0, Math.PI * 2);
-    g.fillStyle = color;
-    g.fill();
-    g.fillStyle = "#f8fafc";
-    g.font = "800 36px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
-    g.textAlign = "left";
-    g.textBaseline = "middle";
-    g.fillText(label, 92, h / 2 - 16, 392);
-    g.fillStyle = "rgba(186, 214, 255, 0.94)";
-    g.font = "600 21px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
-    g.fillText(role, 92, h / 2 + 24, 392);
-  });
+  return canvasTexture(512, 128, (g, w, h) => drawOfficePlaqueCanvas(g, w, h, label, role, color));
 }
 
-/* ---------- Alfombra de cada oficina ---------- */
+/* ---------- Alfombra de cada oficina (redibujable al cambiar el tema) ---------- */
+export function drawOfficeFloorCanvas(g, w, h, color) {
+  g.clearRect(0, 0, w, h);
+  g.save();
+  rr(g, 4, 4, w - 8, h - 8, 26);
+  g.clip();
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#e9eef6");
+  bg.addColorStop(1, "#d5deeb");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "rgba(100,116,139,0.10)";
+  g.lineWidth = 1.5;
+  for (let x = 0; x < w; x += 32) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, h);
+    g.stroke();
+  }
+  for (let y = 0; y < h; y += 32) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(w, y);
+    g.stroke();
+  }
+  const glow = g.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.55);
+  glow.addColorStop(0, hexA(color, 0.2));
+  glow.addColorStop(1, hexA(color, 0));
+  g.fillStyle = glow;
+  g.fillRect(0, 0, w, h);
+  g.restore();
+  rr(g, 8, 8, w - 16, h - 16, 24);
+  g.strokeStyle = hexA(color, 0.7);
+  g.lineWidth = 5;
+  g.stroke();
+  rr(g, 20, 20, w - 40, h - 40, 16);
+  g.strokeStyle = "rgba(255,255,255,0.55)";
+  g.lineWidth = 2;
+  g.stroke();
+}
+
 export function makeOfficeFloorTexture(color) {
-  return canvasTexture(512, 352, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    g.save();
-    rr(g, 4, 4, w - 8, h - 8, 26);
-    g.clip();
-    const bg = g.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, "#e9eef6");
-    bg.addColorStop(1, "#d5deeb");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(100,116,139,0.10)";
-    g.lineWidth = 1.5;
-    for (let x = 0; x < w; x += 32) {
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.lineTo(x, h);
-      g.stroke();
-    }
-    for (let y = 0; y < h; y += 32) {
-      g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(w, y);
-      g.stroke();
-    }
-    const glow = g.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.55);
-    glow.addColorStop(0, hexA(color, 0.18));
-    glow.addColorStop(1, hexA(color, 0));
-    g.fillStyle = glow;
-    g.fillRect(0, 0, w, h);
-    g.restore();
-    rr(g, 8, 8, w - 16, h - 16, 24);
-    g.strokeStyle = hexA(color, 0.7);
-    g.lineWidth = 5;
-    g.stroke();
-    rr(g, 20, 20, w - 40, h - 40, 16);
-    g.strokeStyle = "rgba(255,255,255,0.55)";
-    g.lineWidth = 2;
-    g.stroke();
-  });
+  return canvasTexture(512, 352, (g, w, h) => drawOfficeFloorCanvas(g, w, h, color));
 }
 
-/* ---------- Cuadro con el rol del agente (pared de su oficina) ---------- */
-export function makeOfficeArtTexture(label, role, color) {
-  return canvasTexture(256, 336, (g, w, h) => {
-    g.fillStyle = "#0e1b36";
-    g.fillRect(0, 0, w, h);
+/* ---------- Cuadro de la oficina: variantes personalizables ---------- */
+export function drawOfficeArtCanvas(g, w, h, label, role, color, variant = "rol") {
+  const font = "ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+  g.clearRect(0, 0, w, h);
+  if (variant === "frase") {
     const bg = g.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, hexA(color, 0.5));
-    bg.addColorStop(1, "rgba(14,27,54,0.9)");
+    bg.addColorStop(0, "#101d3a");
+    bg.addColorStop(1, hexA(color, 0.55));
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(255,255,255,0.08)";
-    g.beginPath();
-    g.arc(w * 0.78, h * 0.2, 70, 0, Math.PI * 2);
+    g.fillStyle = hexA(color, 0.9);
+    g.font = `900 150px Georgia, 'Times New Roman', serif`;
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    g.fillText("“", 18, 150);
+    g.fillStyle = hexA(color, 0.9);
+    rr(g, 146, 58, 86, 8, 4);
     g.fill();
-    g.fillStyle = color;
-    rr(g, 24, 26, 54, 8, 4);
-    g.fill();
-    g.fillStyle = "#f8fafc";
-    g.font = "800 26px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
+    const lines = [0.94, 0.82, 0.9, 0.64];
+    lines.forEach((ratio, i) => {
+      rr(g, 30, 186 + i * 28, (w - 60) * ratio, 11, 5.5);
+      g.fillStyle = i === lines.length - 1 ? hexA(color, 0.85) : "rgba(248,250,252,0.88)";
+      g.fill();
+    });
+    g.fillStyle = "rgba(186,214,255,0.85)";
+    g.font = `700 16px ${font}`;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    const words = String(label).split(" ");
-    let y = h * 0.48;
-    for (const word of words) {
-      g.fillText(word, 24, y, w - 48);
-      y += 32;
+    g.fillText("ST CENTAURO", 30, h - 34, w - 60);
+    return;
+  }
+  if (variant === "paisaje") {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#2563eb");
+    sky.addColorStop(0.55, "#7dd3fc");
+    sky.addColorStop(1, "#fde68a");
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#fff7d6";
+    g.beginPath();
+    g.arc(w * 0.7, h * 0.26, 30, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.85)";
+    g.beginPath();
+    g.ellipse(w * 0.28, h * 0.24, 34, 10, 0, 0, Math.PI * 2);
+    g.ellipse(w * 0.38, h * 0.2, 22, 8, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#0f766e";
+    g.beginPath();
+    g.moveTo(0, h * 0.72);
+    g.lineTo(w * 0.3, h * 0.4);
+    g.lineTo(w * 0.58, h * 0.72);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "#115e59";
+    g.beginPath();
+    g.moveTo(w * 0.32, h * 0.72);
+    g.lineTo(w * 0.68, h * 0.34);
+    g.lineTo(w, h * 0.72);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "#0b3b3a";
+    g.fillRect(0, h * 0.7, w, h * 0.3);
+    g.fillStyle = hexA(color, 0.85);
+    rr(g, 24, h - 36, 70, 7, 3.5);
+    g.fill();
+    return;
+  }
+  if (variant === "codigo") {
+    g.fillStyle = "#0b1220";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#111c33";
+    g.fillRect(0, 0, w, 34);
+    ["#ef4444", "#f59e0b", "#22c55e"].forEach((dot, i) => {
+      g.beginPath();
+      g.arc(22 + i * 18, 17, 5, 0, Math.PI * 2);
+      g.fillStyle = dot;
+      g.fill();
+    });
+    const rows = [
+      [0.5, color],
+      [0.72, "#7dd3fc"],
+      [0.4, "#86efac"],
+      [0.86, "#e2e8f0"],
+      [0.6, "#fbbf24"],
+      [0.34, "#7dd3fc"],
+      [0.76, color],
+      [0.48, "#86efac"],
+    ];
+    rows.forEach(([ratio, tone], i) => {
+      const indent = [0, 16, 32, 16, 0, 16, 32, 16][i];
+      const y = 62 + i * 31;
+      g.fillStyle = "rgba(148,163,184,0.45)";
+      g.font = `600 18px ui-monospace, Consolas, monospace`;
+      g.textAlign = "left";
+      g.textBaseline = "middle";
+      g.fillText(String(i + 1).padStart(2, " "), 12, y);
+      rr(g, 48 + indent, y - 6, (w - 84 - indent) * ratio, 11, 5.5);
+      g.fillStyle = tone;
+      g.fill();
+    });
+    g.fillStyle = hexA(color, 0.85);
+    rr(g, 24, h - 34, 72, 7, 3.5);
+    g.fill();
+    return;
+  }
+  if (variant === "espacio") {
+    const bg = g.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#0b1030");
+    bg.addColorStop(1, "#1e1b4b");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 34; i++) {
+      const x = (i * 97 + 23) % w;
+      const y = (i * 53 + 17) % h;
+      const r = 1 + (i % 3) * 0.7;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fillStyle = i % 4 === 0 ? hexA(color, 0.9) : "rgba(255,255,255,0.75)";
+      g.fill();
     }
-    g.fillStyle = "rgba(186, 214, 255, 0.92)";
-    g.font = "600 17px ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
-    g.fillText(role, 24, h - 42, w - 48);
-  });
+    const planet = g.createRadialGradient(w * 0.44, h * 0.46, 6, w * 0.5, h * 0.5, 64);
+    planet.addColorStop(0, "#ffffff");
+    planet.addColorStop(0.25, color);
+    planet.addColorStop(1, "#172554");
+    g.beginPath();
+    g.arc(w * 0.5, h * 0.5, 58, 0, Math.PI * 2);
+    g.fillStyle = planet;
+    g.fill();
+    g.save();
+    g.translate(w * 0.5, h * 0.5);
+    g.rotate(-0.42);
+    g.strokeStyle = hexA("#e2e8f0", 0.78);
+    g.lineWidth = 7;
+    g.beginPath();
+    g.ellipse(0, 0, 92, 22, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+    g.beginPath();
+    g.arc(w * 0.78, h * 0.26, 14, 0, Math.PI * 2);
+    g.fillStyle = "#fde68a";
+    g.fill();
+    g.fillStyle = hexA(color, 0.85);
+    rr(g, 24, h - 34, 72, 7, 3.5);
+    g.fill();
+    return;
+  }
+  if (variant === "cafe") {
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#faf5ec");
+    bg.addColorStop(1, "#ead9c0");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = hexA(color, 0.22);
+    g.beginPath();
+    g.arc(w * 0.8, h * 0.18, 74, 0, Math.PI * 2);
+    g.fill();
+    // vapor
+    g.strokeStyle = "rgba(120,113,108,0.6)";
+    g.lineWidth = 7;
+    g.lineCap = "round";
+    for (const dx of [-26, 0, 26]) {
+      g.beginPath();
+      g.moveTo(w / 2 + dx, 116);
+      g.bezierCurveTo(w / 2 + dx - 12, 96, w / 2 + dx + 12, 82, w / 2 + dx, 62);
+      g.stroke();
+    }
+    // taza
+    g.fillStyle = "#ffffff";
+    g.beginPath();
+    g.moveTo(w / 2 - 62, 150);
+    g.lineTo(w / 2 + 62, 150);
+    g.quadraticCurveTo(w / 2 + 56, 252, w / 2, 252);
+    g.quadraticCurveTo(w / 2 - 56, 252, w / 2 - 62, 150);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "#cbd5e1";
+    g.lineWidth = 4;
+    g.stroke();
+    g.fillStyle = "#4a2c1a";
+    g.beginPath();
+    g.ellipse(w / 2, 152, 58, 15, 0, 0, Math.PI * 2);
+    g.fill();
+    rr(g, w / 2 - 62, 184, 124, 20, 6);
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = 13;
+    g.beginPath();
+    g.arc(w / 2 + 60, 196, 30, -Math.PI / 2, Math.PI / 2);
+    g.stroke();
+    g.fillStyle = "rgba(120,113,108,0.85)";
+    g.beginPath();
+    g.ellipse(w / 2, 284, 92, 16, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#4a2c1a";
+    g.font = `800 22px ${font}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("CAFÉ", w / 2, 310);
+    return;
+  }
+  // Variante por defecto: el rol del agente
+  g.fillStyle = "#0e1b36";
+  g.fillRect(0, 0, w, h);
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, hexA(color, 0.5));
+  bg.addColorStop(1, "rgba(14,27,54,0.9)");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(255,255,255,0.08)";
+  g.beginPath();
+  g.arc(w * 0.78, h * 0.2, 70, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = color;
+  rr(g, 24, 26, 54, 8, 4);
+  g.fill();
+  g.fillStyle = "#f8fafc";
+  g.font = `800 26px ${font}`;
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  const words = String(label).split(" ");
+  let y = h * 0.48;
+  for (const word of words) {
+    g.fillText(word, 24, y, w - 48);
+    y += 32;
+  }
+  g.fillStyle = "rgba(186, 214, 255, 0.92)";
+  g.font = `600 17px ${font}`;
+  g.fillText(role, 24, h - 42, w - 48);
+}
+
+export function makeOfficeArtTexture(label, role, color, variant = "rol") {
+  return canvasTexture(256, 336, (g, w, h) => drawOfficeArtCanvas(g, w, h, label, role, color, variant));
 }
 
 /* ---------- Alfombra de la sala de conferencias ---------- */

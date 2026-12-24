@@ -2,19 +2,22 @@
 
 Plugin para **OpenCode V2** + **oficina virtual 2D/3D** que muestra en tiempo
 real lo que hacen los agentes de un proyecto (herramientas, delegaciones a
-subagentes, skills, permisos, diálogo y cierres de sesión) y los reúne en una
-**sala de conferencias** para investigar el proyecto y proponer mejoras.
+subagentes, skills, permisos, diálogo y cierres de sesión), los reúne en una
+**sala de conferencias** para investigar el proyecto y proponer mejoras, deja
+que cada agente **personalice su oficina** y permite **ejecutar esas mejoras**
+de verdad en el proyecto con OpenCode.
 
 Este repositorio es el paquete completo de Agent Office:
 
 - **Plugin** (`index.ts` + `install.mjs`) para instalar en cada proyecto de
   OpenCode. Es lo único que se copia a los proyectos.
 - **Servidor local** (`server.mjs`, solo Node.js) que recibe los eventos del
-  plugin, mantiene el estado por proyecto, sirve las vistas 2D/3D y genera las
-  charlas y reuniones.
+  plugin, mantiene el estado por proyecto, sirve las vistas 2D/3D, genera las
+  charlas y reuniones, personaliza oficinas y ejecuta las propuestas.
 - **Oficina 2D** (`public/`) y **oficina 3D** (`public3d/`, Three.js servido
-  localmente) con mapa ampliado, una oficina de vidrio por agente, sala de
-  conferencias, rincones de descanso y panel de propuestas.
+  localmente) con mapa ampliado, una oficina de vidrio personalizable por
+  agente, sala de conferencias, rincones de descanso y panel de propuestas con
+  ejecución y autonomía.
 
 ## Inicio rápido
 
@@ -190,6 +193,73 @@ Selector en el panel Actividad: `Fijas / locales (sin costo)`,
   - Las propuestas se guardan por proyecto en `data/proposals.json` (se
     conservan al reiniciar y al pulsar Limpiar; se evita repetir títulos).
 
+### Personalización de las oficinas
+
+Cada agente puede personalizar su propia oficina de vidrio. El estilo se aplica
+en 2D y en 3D y se guarda por proyecto en `data/offices.json`:
+
+- **Tema**: color de acento de la oficina (alfombra, borde, placa, tira del
+  escritorio y monitor). 12 opciones: índigo, azul, cian, turquesa, esmeralda,
+  ámbar, coral, rosa, violeta, rojo, dorado y pizarra.
+- **Planta**: monstera, cactus, helecho, bambú, bonsái o sin planta (cada una
+  con su modelo 3D y su dibujo 2D).
+- **Cuadro**: rol del agente, frase motivadora, paisaje, código, espacio o café
+  (redibujado en la pared).
+- **Objeto de escritorio**: patito de goma, libros, cactus mini, robot, trofeo,
+  consola, taza extra o ninguno.
+
+Cómo se personalizan:
+
+- **Automático (primera vez)**: al abrir la oficina, si el proyecto tiene
+  agentes sin estilo, se pide una personalización para todos. En modo **IA** se
+  hace con una sola llamada a OpenCode (sesión interna
+  `Agent Office · personalización IA`) que elige un estilo acorde al rol y la
+  personalidad de cada agente; en modo **Fijas / locales** se usan presets
+  curados sin costo. Con `Apagadas` no se hace automáticamente.
+- **Manual**: en la ficha de cada agente (sección **Su oficina**) el botón
+  **🎨 Personalizar oficina** vuelve a sortear el estilo del agente (rota entre
+  presets locales o pide una nueva propuesta a la IA según el modo).
+- Cada cambio se anuncia en el feed (🎨), como burbuja del agente y en su
+  ficha.
+
+### Ejecución de propuestas y autonomía
+
+Las propuestas de mejora no quedan solo en el panel: los agentes pueden
+**ejecutarlas de verdad** en el proyecto usando OpenCode (crea una sesión real
+con el agente responsable, herramientas habilitadas y el directorio del
+proyecto como ubicación).
+
+- **Ejecutar una propuesta**: botón **▶ Ejecutar mejora** en cada tarjeta de
+  propuesta. El servidor crea la sesión con el agente dueño de la propuesta
+  (p. ej. `qa-specialist`) en el proyecto y le envía un prompt con el título,
+  problema, acciones e impacto de la propuesta, indicaciones para leer
+  `AGENTS.md`, `.agents/` y el código real, hacer cambios mínimos y
+  verificarlos, sin hacer commit/push ni tocar secretos. La sesión aparece en
+  la oficina: el agente se sienta a trabajar con burbujas de herramientas y
+  diálogo reales.
+- **Estado de cada propuesta**: `propuesta` → `en_curso` → `ejecutada` o
+  `error`. Al terminar se guarda un resumen de lo que hizo (extraído de la
+  respuesta del agente) y se muestra en la tarjeta y en el feed (⚙️/✅/⚠️). Las
+  propuestas ejecutadas se pueden volver a lanzar manualmente.
+- **Detener**: botón **■ Detener** mientras está en curso (interrumpe la sesión
+  de OpenCode y la propuesta vuelve a quedar pendiente).
+- **Autonomía**: casilla **🤖 Autonomía: los agentes ejecutan las propuestas
+  por su cuenta** en el panel Propuestas. Cuando está activa, el servidor toma
+  las propuestas pendientes (prioridad alta primero, responsable libre) y las
+  ejecuta solo, de a una por proyecto, con una pausa entre ellas. Se puede
+  activar/desactivar por proyecto (`POST /settings { autonomy }`), viene
+  **desactivada** por defecto y pide confirmación al activarla porque consume
+  tokens y modifica archivos del proyecto.
+- **Guardrails**: la ejecución usa permisos `allow` para que el agente pueda
+  trabajar sin intervención; el prompt prohíbe commits, push, borrar archivos
+  sin justificar y tocar secretos. Los cambios quedan en el working tree del
+  proyecto para que los revises con `git diff` antes de commitear. Si el
+  servidor se reinicia con una ejecución en curso, la propuesta vuelve a
+  `propuesta` automáticamente. `Limpiar` interrumpe la ejecución activa.
+- **Costo**: cada ejecución es una sesión real de OpenCode; consume los tokens
+  del proveedor configurado (entrada típica de ~13k tokens solo del prompt de
+  sistema/agentes, más los pasos de herramientas).
+
 ### Otros
 
 - **Delegaciones**: una línea luminosa viaja del escritorio origen al destino
@@ -221,11 +291,18 @@ Selector en el panel Actividad: `Fijas / locales (sin costo)`,
   `say`, `skill`, `removed`).
 - `POST /demo?project=<id>` — ejecuta la demo del proyecto.
 - `POST /reset?project=<id>` — limpia el proyecto (sin `project`, todos).
-- `POST /settings` — `{ projectId, chatter: "fixed" | "ai" | "off" }`.
+- `POST /settings` — `{ projectId, chatter?: "fixed" | "ai" | "off", autonomy?: boolean }`.
 - `POST /chatter` — `{ projectId, speaker, listeners, context }` (charla de
   descanso, disparada por la vista 3D).
 - `POST /meeting` — `{ projectId, auto? }` convoca la reunión de equipo.
 - `POST /meeting/stop` — `{ projectId }` termina la reunión en curso.
+- `POST /office/customize` — `{ projectId, agent? , all?: boolean, auto?: boolean }`
+  personaliza la oficina de un agente o de todos (IA o preset local según el
+  modo; `auto` solo completa agentes sin estilo).
+- `POST /proposals/execute` — `{ projectId, proposalId }` ejecuta la propuesta
+  con OpenCode en el proyecto.
+- `POST /proposals/cancel` — `{ projectId }` interrumpe la ejecución en curso
+  (la propuesta vuelve a `propuesta`).
 
 ## Privacidad
 
@@ -240,8 +317,16 @@ Las reuniones investigan el directorio local del proyecto de forma read-only
 TODO/FIXME y actividad reciente). En modo **IA** ese resumen se envía al
 proveedor configurado en OpenCode para generar las propuestas (sin enviar el
 contenido completo de los archivos); en modo **Fijas / locales** no sale nada
-del equipo. Los datos de ejecución quedan en `data/` (ignorado por git):
-`settings.json`, `projects.json` y `proposals.json`.
+del equipo. La personalización de oficinas en modo IA envía solo los roles y
+estilos actuales de los agentes.
+
+La **ejecución de propuestas** es la única función que modifica archivos:
+crea una sesión real de OpenCode en el directorio del proyecto con permisos
+`allow` y le pide al agente implementar la mejora. Solo ocurre cuando vos
+pulsás **▶ Ejecutar mejora** o cuando activás la **Autonomía** (desactivada por
+defecto). No hace commit ni push: los cambios quedan sin commitear para que los
+revises. Los datos de ejecución quedan en `data/` (ignorado por git):
+`settings.json`, `projects.json`, `proposals.json` y `offices.json`.
 
 ## Estructura
 
@@ -249,7 +334,7 @@ del equipo. Los datos de ejecución quedan en `data/` (ignorado por git):
 index.ts          Plugin de OpenCode V2 (entrypoint del paquete)
 install.mjs       Instalador del plugin en proyectos de OpenCode
 server.mjs        Servidor HTTP + SSE + estáticos (/ y /3d), estado por proyecto
-public/           Vista 2D (canvas 2D) + assets del logo
+public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs
 public3d/         Vista 3D (Three.js local en vendor/), texturas y simulación
 package.json      Metadatos y dependencia @opencode/plugin
 README.md
@@ -284,6 +369,14 @@ proyectos hermanos de VerifyCode2.0) son propios de cada entorno.
   hay reuniones automáticas, pero el botón **📋 Reunión** sigue funcionando.
 - **No hay propuestas**: aparecen al iniciar la primera reunión; si la IA falla,
   el servidor usa el plan local.
+- **No se puede ejecutar una propuesta**: revisá que OpenCode esté corriendo
+  (`opencode service status`), que el proyecto tenga `directory` asociado y que
+  no haya otra mejora en ejecución en ese proyecto. El error se muestra en la
+  tarjeta de la propuesta.
+- **La oficina no se personalizó sola**: la personalización automática ocurre a
+  los ~25 s de abrir la vista, solo si el modo no es `Apagadas` y hay agentes
+  sin estilo; también podés usar **🎨 Personalizar oficina** en la ficha de
+  cada agente.
 - **Logs de OpenCode**: si el plugin falla al cargar, revisa
   `%USERPROFILE%\.local\share\opencode\log\opencode.log` buscando
   `agent-office`.
