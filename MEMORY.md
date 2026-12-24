@@ -42,8 +42,8 @@ registra arquitectura, decisiones, estado e historial.
   La conversación vive en memoria del servidor (se borra con `Limpiar` o
   reinicio); en VerifyCode2.0 se probó con `orchestrator` y
   `security-specialist` y se dejó la conversación reiniciada.
-- Último commit subido: `550a52b` (v0.4.0); la v0.5.0 se sube en el commit de
-  esta versión.
+- Último commit subido: `aff97d1` (v0.5.0), más el ajuste de documentación
+  posterior.
 
 ## Arquitectura
 
@@ -397,7 +397,7 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
   `autonomy`, `execution`; normalización de propuestas `en_curso` al reiniciar.
 - README actualizado y versión 0.4.0.
 
-### v0.5.0 — (2026-12-23, commit de esta versión) — Reunión por voz
+### v0.5.0 — `aff97d1` (2026-12-23) — Reunión por voz
 - **Panel «Reunión por voz»** en 2D y 3D (y botón **🎙 Voz** en la barra
   superior): selector de agente, botón **🎙 Hablar** (dictado del navegador),
   **■ Detener**, **Nueva**, casilla **🔊 Leer respuestas**, transcripción con
