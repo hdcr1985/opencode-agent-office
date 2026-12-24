@@ -39,14 +39,34 @@ Si OpenCode ya estaba abierto antes de instalar el plugin, ejecuta `/reload` en
 la TUI o `opencode reload`. El plugin se carga automáticamente desde
 `.opencode/plugins/agent-office/index.ts`.
 
-### Instalar el plugin en un proyecto
+### Instalar o actualizar el plugin en un proyecto
 
 El instalador `install.mjs`:
 
-1. Copia `index.ts` a `<proyecto>/.opencode/plugins/agent-office/index.ts`.
+1. Copia `index.ts` a `<proyecto>/.opencode/plugins/agent-office/index.ts`
+   (solo si cambió).
 2. Agrega `@opencode/plugin` a `<proyecto>/.opencode/package.json` (archivo
    ignorado por git en el proyecto) y `"type": "module"`.
 3. Ejecuta `npm install` dentro de `.opencode` si falta la dependencia.
+
+### Actualizar el plugin en todos los proyectos
+
+Cada vez que se modifique `index.ts` en este repositorio hay que pasarlo a los
+proyectos para que todos tengan el plugin actualizado:
+
+```powershell
+# Todos los proyectos hermanos (carpeta padre de este repositorio)
+node install.mjs --all
+
+# O indicando la carpeta que contiene los proyectos
+node install.mjs --all C:\xampp\htdocs
+```
+
+`--all` busca las carpetas de la carpeta indicada que tengan estructura de
+proyecto OpenCode multi-agente (`.agents` + `.opencode/agents`), copia el
+`index.ts` a cada una si cambió, actualiza su `.opencode/package.json` y avisa
+cuáles quedaron actualizados. Después ejecuta `/reload` en OpenCode (o abre el
+proyecto) para que tome el plugin actualizado.
 
 Alternativa manual: copia `index.ts` a `.opencode/plugins/agent-office/index.ts`
 y agrega `"@opencode/plugin": "^2.5.1"` y `"type": "module"` en
