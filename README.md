@@ -18,6 +18,8 @@ Este repositorio es el paquete completo de Agent Office:
   localmente) con mapa ampliado, una oficina de vidrio personalizable por
   agente, sala de conferencias, rincones de descanso y panel de propuestas con
   ejecución y autonomía.
+- **Memoria del desarrollo** (`MEMORY.md`): arquitectura, decisiones de diseño,
+  datos persistidos, flujos, historial de versiones y próximos pasos.
 
 ## Inicio rápido
 
@@ -337,7 +339,8 @@ server.mjs        Servidor HTTP + SSE + estáticos (/ y /3d), estado por proyect
 public/           Vista 2D (canvas 2D) + assets del logo + office-style.mjs
 public3d/         Vista 3D (Three.js local en vendor/), texturas y simulación
 package.json      Metadatos y dependencia @opencode/plugin
-README.md
+README.md         Uso, instalación, API y solución de problemas
+MEMORY.md         Memoria del desarrollo: arquitectura, decisiones e historial
 ```
 
 ## Sincronización con VerifyCode2.0

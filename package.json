@@ -16,7 +16,8 @@
     "server.mjs",
     "public",
     "public3d",
-    "README.md"
+    "README.md",
+    "MEMORY.md"
   ],
   "keywords": [
     "opencode",
