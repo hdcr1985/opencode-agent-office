@@ -60,8 +60,8 @@ registra arquitectura, decisiones, estado e historial.
   respaldo a `speechSynthesis` del navegador también filtrado por género. El
   audio solo se genera si el cliente envía `tts: true`; `AGENT_OFFICE_TTS=0`
   lo desactiva.
-- Último commit subido: `a692367` y `220ca29` (v0.6.0); la v0.7.0 se sube en
-  el commit de esta versión.
+- Último commit subido: `447ad18` (v0.7.0), más el ajuste de documentación
+  posterior.
 
 ## Arquitectura
 
@@ -571,7 +571,7 @@ fija `lastMeetingAt` y el próximo auto-inicio de autonomía con un enfriamiento
 - README actualizado (sección de uso, API, privacidad, problemas) y versión
   `0.6.0`.
 
-### v0.7.0 — (2026-12-23, commit de esta versión) — Voces neuronales y género
+### v0.7.0 — `447ad18` (2026-12-23) — Voces neuronales y género
 - **Voz neuronal**: dependencia `@andresaya/edge-tts` (`^1.9.2`, sin scripts de instalación); `attachVoiceAudio` /
   `synthesizeVoiceAudio` generan MP3 con Edge Read Aloud; SSE
   `voice/audio` con `replyT`/`url`/`voice`; `GET /voice/audio/<token>` con
